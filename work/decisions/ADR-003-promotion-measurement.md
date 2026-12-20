@@ -44,7 +44,7 @@ What the data forces (dev scale, cohort_1, measured on `lake.kk` on 2026-12-14):
   `promo_discount_ghs` counts every order, including cancelled and returned ones, so it must not be used for this.
   (Figures recorded in §23 did use it, and were 1 to 8 points higher.) Rough, because the ordinary days are taken as
   undiscounted and every extra sale is taken as new. Sales moved from other days would raise the margin needed.
-- **Moved sales, checked (2026-12-20, `evidence/task96_output.txt` §28, margins redone in §31).** For each of the 72 flash sales, delivered
+- **Moved sales, checked (2026-12-20, `evidence/task96_output.txt` §28, margins redone in §31; script `experiments/moved_sales.py`).** For each of the 72 flash sales, delivered
   category sales for the rest of the day and the next 7 days were compared with matching days 2 to 4 weeks away, and the
   noise was measured by repeating this on 2,000 sets of fake sale dates.
   - **All sales:** about 1 % of the extra sales moved (95 % range −19 % to +21 %). Break-even stays 20 %; 24 % at the top
