@@ -1,0 +1,519 @@
+WARNING: Using incubator modules: jdk.incubator.vector
+26/12/14 08:59:41 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/14 08:59:42 INFO SparkContext: Running Spark version 4.1.2
+26/12/14 08:59:42 INFO SparkContext: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 08:59:42 INFO SparkContext: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 08:59:42 INFO ResourceUtils: ==============================================================
+26/12/14 08:59:42 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/14 08:59:42 INFO ResourceUtils: ==============================================================
+26/12/14 08:59:42 INFO SparkContext: Submitted application: kk-dev-decision-review
+26/12/14 08:59:42 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 08:59:42 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 08:59:42 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 08:59:42 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 08:59:42 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 08:59:43 INFO Utils: Successfully started service 'sparkDriver' on port 36339.
+26/12/14 08:59:43 INFO SparkEnv: Registering MapOutputTracker
+26/12/14 08:59:43 INFO SparkEnv: Registering BlockManagerMaster
+26/12/14 08:59:43 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/14 08:59:43 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/14 08:59:43 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/14 08:59:43 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-5a5c3111-d728-4ac5-97ab-d2ce75d4ecef
+26/12/14 08:59:43 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/14 08:59:43 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/14 08:59:43 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/14 08:59:43 INFO SparkContext: Added JAR file:///opt/iceberg/iceberg-spark-runtime-4.1_2.13-1.11.0.jar at spark://f3762f61ad8e:36339/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797238782649
+26/12/14 08:59:43 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/14 08:59:43 INFO ResourceProfile: Limiting resource is cpu
+26/12/14 08:59:43 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/14 08:59:43 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 08:59:43 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 08:59:43 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 08:59:43 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 08:59:43 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 08:59:43 INFO Executor: Starting executor ID driver on host f3762f61ad8e
+26/12/14 08:59:43 INFO Executor: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 08:59:43 INFO Executor: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 08:59:43 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/14 08:59:43 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@2ef85f76 for default.
+26/12/14 08:59:43 INFO Executor: Fetching spark://f3762f61ad8e:36339/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797238782649
+26/12/14 08:59:43 INFO TransportClientFactory: Successfully created connection to f3762f61ad8e/172.20.0.2:36339 after 36 ms (0 ms spent in bootstraps)
+26/12/14 08:59:43 INFO Utils: Fetching spark://f3762f61ad8e:36339/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to /tmp/spark-eda4af96-a95a-4619-bfa2-b4c5c0e4270f/userFiles-18818379-005b-4f1b-bab5-64c2190f2cbd/fetchFileTemp10083868658165360069.tmp
+26/12/14 08:59:44 INFO Executor: Adding file:/tmp/spark-eda4af96-a95a-4619-bfa2-b4c5c0e4270f/userFiles-18818379-005b-4f1b-bab5-64c2190f2cbd/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to class loader default
+26/12/14 08:59:44 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 39101.
+26/12/14 08:59:44 INFO NettyBlockTransferService: Server created on f3762f61ad8e:39101
+26/12/14 08:59:44 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/14 08:59:44 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, f3762f61ad8e, 39101, None)
+26/12/14 08:59:44 INFO BlockManagerMasterEndpoint: Registering block manager f3762f61ad8e:39101 with 2.2 GiB RAM, BlockManagerId(driver, f3762f61ad8e, 39101, None)
+26/12/14 08:59:44 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, f3762f61ad8e, 39101, None)
+26/12/14 08:59:44 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, f3762f61ad8e, 39101, None)
+26/12/14 08:59:44 INFO RollingEventLogFilesWriter: Logging events to file:/home/jovyan/lake/spark-events/eventlog_v2_local-1797238783692/events_1_local-1797238783692.zstd
+session timezone: Etc/UTC
+
+### T1 is it the same purchase? order vs its purchase events (per channel and period)
++--------+--------+------+-------------+-----------------------+------------------+---------------+------------------+-------------------+------------------+
+|channel |affected|orders|same_customer|same_products_and_lines|one_event_per_line|single_order_ts|events_same_second|min_gap            |max_gap           |
++--------+--------+------+-------------+-----------------------+------------------+---------------+------------------+-------------------+------------------+
+|app     |false   |10545 |10545        |10545                  |10545             |10545          |5071              |0.08333333333333333|0.9833333333333333|
+|app     |true    |14524 |14524        |14524                  |14524             |14524          |6922              |60.083333333333336 |60.983333333333334|
+|web     |false   |27081 |27081        |27081                  |27081             |27081          |12761             |0.08333333333333333|0.9833333333333333|
+|whatsapp|false   |5759  |5759         |5759                   |5759              |5759           |2715              |0.08333333333333333|0.9833333333333333|
++--------+--------+------+-------------+-----------------------+------------------+---------------+------------------+-------------------+------------------+
+
+
+### T2 representative orders: app inside the period, app outside, web inside
++--------------------+----------+------+------+-----------------------------------+-----------------------------------+-------------------+-------------------+-------+------------+
+|grp                 |order_id  |o_cust|e_cust|o_products                         |e_products                         |ev_ts              |order_ts           |gap_min|devices     |
++--------------------+----------+------+------+-----------------------------------+-----------------------------------+-------------------+-------------------+-------+------------+
+|app, affected period|KK-1030665|9495  |9495  |[10106]                            |[10106]                            |2025-12-09 06:53:02|2025-12-09 07:53:31|60.5   |[android]   |
+|app, affected period|KK-1037369|36850 |36850 |[10025, 10271, 10846]              |[10025, 10271, 10846]              |2026-02-21 15:35:24|2026-02-21 16:36:20|60.9   |[ios]       |
+|app, affected period|KK-1041397|221413|221413|[10043, 10149, 10492]              |[10043, 10149, 10492]              |2026-04-09 12:35:52|2026-04-09 13:36:21|60.5   |[android]   |
+|app, other months   |KK-1000446|95547 |95547 |[11022]                            |[11022]                            |2024-10-09 07:26:50|2024-10-09 07:27:11|0.4    |[android]   |
+|app, other months   |KK-1052448|104751|104751|[10271]                            |[10271]                            |2026-08-06 16:14:09|2026-08-06 16:15:02|0.9    |[android]   |
+|app, other months   |KK-1056785|14193 |14193 |[10043, 10971]                     |[10043, 10971]                     |2026-09-19 15:01:40|2026-09-19 15:02:30|0.8    |[android]   |
+|web                 |KK-1008241|172476|172476|[10043, 10149, 11110]              |[10043, 10149, 11110]              |2025-02-06 18:16:54|2025-02-06 18:17:51|1.0    |[desktop]   |
+|web                 |KK-1034524|180354|180354|[10043, 10043, 10106, 10929, 11033]|[10043, 10043, 10106, 10929, 11033]|2026-01-17 15:19:44|2026-01-17 15:20:38|0.9    |[mobile_web]|
+|web                 |KK-1045175|77380 |77380 |[10535]                            |[10535]                            |2026-05-20 01:01:36|2026-05-20 01:02:06|0.5    |[mobile_web]|
++--------------------+----------+------+------+-----------------------------------+-----------------------------------+-------------------+-------------------+-------+------------+
+
+
+### T3 gap distribution in seconds (is it an exact whole-hour offset plus the usual delay?)
++--------+--------+-------------------------------------+
+|channel |affected|delay_s_min_med_max_after_removing_1h|
++--------+--------+-------------------------------------+
+|app     |false   |[5, 40, 59]                          |
+|app     |true    |[5, 40, 59]                          |
+|web     |false   |[5, 40, 59]                          |
+|whatsapp|false   |[5, 40, 59]                          |
++--------+--------+-------------------------------------+
+
+
+### T4 devices recorded on purchase events, by order channel
++--------+----------+-----+
+|channel |device    |count|
++--------+----------+-----+
+|app     |android   |19491|
+|app     |ios       |5578 |
+|web     |desktop   |10900|
+|web     |mobile_web|16181|
+|whatsapp|mobile_web|5759 |
++--------+----------+-----+
+
+
+### T5 offset through winter and summer (rules out a clock that follows UK/EU daylight saving)
++-------+----------+--------------+
+|m      |app_orders|median_gap_min|
++-------+----------+--------------+
+|2024-10|704       |0.7           |
+|2024-11|819       |0.7           |
+|2024-12|1165      |0.7           |
+|2025-01|776       |0.7           |
+|2025-02|796       |0.7           |
+|2025-03|876       |60.7          |
+|2025-04|861       |60.7          |
+|2025-05|943       |60.7          |
+|2025-06|926       |60.7          |
+|2025-07|904       |60.7          |
+|2025-08|971       |60.7          |
+|2025-09|934       |60.7          |
+|2025-10|1030      |60.7          |
+|2025-11|1048      |60.7          |
+|2025-12|1598      |60.7          |
+|2026-01|1030      |60.7          |
+|2026-02|1067      |60.7          |
+|2026-03|1164      |60.7          |
+|2026-04|1172      |60.7          |
+|2026-05|1233      |0.7           |
+|2026-06|1227      |0.7           |
+|2026-07|1240      |0.7           |
+|2026-08|1284      |0.7           |
+|2026-09|1301      |0.7           |
++-------+----------+--------------+
+
+
+### T6 switch-on / switch-off bounds: last unshifted and first shifted app orders, and vice versa
++-------+-------------------+-------------------+
+|shifted|first_order_ts     |last_order_ts      |
++-------+-------------------+-------------------+
+|true   |2025-03-01 07:07:24|2026-04-30 23:38:59|
+|false  |2024-10-01 04:42:41|2026-09-30 22:59:57|
++-------+-------------------+-------------------+
+
+
+### T7 app orders closest to the switch-on (around 2025-03-01)
++----------+-------------------+-------------------+-------+
+|order_id  |ev_ts              |order_ts           |gap_min|
++----------+-------------------+-------------------+-------+
+|KK-1009694|2025-02-28 18:08:24|2025-02-28 18:09:02|0.6    |
+|KK-1009674|2025-02-28 19:31:29|2025-02-28 19:31:41|0.2    |
+|KK-1009702|2025-02-28 19:41:44|2025-02-28 19:42:18|0.6    |
+|KK-1009705|2025-02-28 19:52:14|2025-02-28 19:52:44|0.5    |
+|KK-1009678|2025-02-28 20:26:05|2025-02-28 20:27:02|1.0    |
+|KK-1009699|2025-02-28 21:00:31|2025-02-28 21:01:05|0.6    |
+|KK-1009715|2025-02-28 23:09:06|2025-02-28 23:09:49|0.7    |
+|KK-1009721|2025-03-01 06:06:29|2025-03-01 07:07:24|60.9   |
+|KK-1009796|2025-03-01 06:54:37|2025-03-01 07:55:28|60.9   |
+|KK-1009764|2025-03-01 08:12:42|2025-03-01 09:13:04|60.4   |
+|KK-1009767|2025-03-01 09:29:32|2025-03-01 10:30:26|60.9   |
+|KK-1009794|2025-03-01 10:55:15|2025-03-01 11:56:02|60.8   |
++----------+-------------------+-------------------+-------+
+only showing top 12 rows
+
+### T8 app orders closest to the switch-off (around 2026-05-01)
++----------+-------------------+-------------------+-------+
+|order_id  |ev_ts              |order_ts           |gap_min|
++----------+-------------------+-------------------+-------+
+|KK-1043417|2026-04-30 18:32:32|2026-04-30 19:33:07|60.6   |
+|KK-1043368|2026-04-30 18:43:49|2026-04-30 19:44:28|60.7   |
+|KK-1043399|2026-04-30 18:59:06|2026-04-30 19:59:47|60.7   |
+|KK-1043355|2026-04-30 19:31:12|2026-04-30 20:32:03|60.9   |
+|KK-1043360|2026-04-30 19:31:52|2026-04-30 20:32:42|60.8   |
+|KK-1043424|2026-04-30 19:57:59|2026-04-30 20:58:45|60.8   |
+|KK-1043352|2026-04-30 20:06:53|2026-04-30 21:07:49|60.9   |
+|KK-1043347|2026-04-30 20:23:43|2026-04-30 21:23:54|60.2   |
+|KK-1043385|2026-04-30 20:33:45|2026-04-30 21:34:26|60.7   |
+|KK-1043350|2026-04-30 21:30:37|2026-04-30 22:31:24|60.8   |
+|KK-1043374|2026-04-30 21:32:21|2026-04-30 22:32:34|60.2   |
+|KK-1043423|2026-04-30 22:38:47|2026-04-30 23:38:59|60.2   |
++----------+-------------------+-------------------+-------+
+only showing top 12 rows
+
+### T9 app_version on purchase events of app orders (new layout only, from 2025-07-14)
++-----------+-------+------+-------------------+-------------------+
+|app_version|shifted|orders|first              |last               |
++-----------+-------+------+-------------------+-------------------+
+|5.1.0      |true   |1068  |2025-07-14 05:51:06|2026-04-30 19:31:52|
+|5.3.0      |true   |3144  |2025-07-14 08:17:24|2026-04-30 22:38:47|
+|5.4.4      |true   |3117  |2025-07-14 10:30:47|2026-04-30 20:33:45|
+|5.2.1      |true   |2662  |2025-07-14 10:32:35|2026-04-30 21:32:21|
+|5.0.2      |true   |534   |2025-07-14 16:05:54|2026-04-30 09:46:15|
+|5.4.4      |false  |1857  |2026-05-01 02:18:42|2026-09-30 22:33:20|
+|5.3.0      |false  |1902  |2026-05-01 07:36:20|2026-09-30 21:59:28|
+|5.0.2      |false  |316   |2026-05-01 07:37:36|2026-09-30 22:33:11|
+|5.2.1      |false  |1565  |2026-05-01 08:10:05|2026-09-30 20:55:38|
+|5.1.0      |false  |645   |2026-05-01 10:17:28|2026-09-30 22:59:30|
++-----------+-------+------+-------------------+-------------------+
+
+
+### T10 promo-coded lines inside their window: recorded time vs simulated corrected time, by channel
++--------+-----------+------------------+-------------------+
+|channel |coded_lines|in_window_recorded|in_window_corrected|
++--------+-----------+------------------+-------------------+
+|app     |2648       |1929              |2648               |
+|web     |2967       |2967              |2967               |
+|whatsapp|589        |589               |589                |
++--------+-----------+------------------+-------------------+
+
+
+### T11 FS2603A Finance-corrected lines: recorded vs corrected time against the window
++----------+-------+-------------------+-------------------+-------------------+-------------------+---------------+----------------+------------+
+|order_id  |line_no|starts             |ends               |order_ts           |order_ts_sim       |in_win_recorded|in_win_corrected|discount_ghs|
++----------+-------+-------------------+-------------------+-------------------+-------------------+---------------+----------------+------------+
+|KK-1039373|1      |2026-03-17 18:00:00|2026-03-17 20:00:00|2026-03-17 19:03:53|2026-03-17 18:03:53|true           |true            |0.00        |
+|KK-1039386|1      |2026-03-17 18:00:00|2026-03-17 20:00:00|2026-03-17 19:07:02|2026-03-17 18:07:02|true           |true            |0.00        |
+|KK-1039386|2      |2026-03-17 18:00:00|2026-03-17 20:00:00|2026-03-17 19:07:02|2026-03-17 18:07:02|true           |true            |0.00        |
+|KK-1039424|1      |2026-03-17 18:00:00|2026-03-17 20:00:00|2026-03-17 19:15:56|2026-03-17 18:15:56|true           |true            |0.00        |
+|KK-1039424|2      |2026-03-17 18:00:00|2026-03-17 20:00:00|2026-03-17 19:15:56|2026-03-17 18:15:56|true           |true            |0.00        |
+|KK-1039422|3      |2026-03-17 18:00:00|2026-03-17 20:00:00|2026-03-17 19:38:46|2026-03-17 18:38:46|true           |true            |0.00        |
++----------+-------+-------------------+-------------------+-------------------+-------------------+---------------+----------------+------------+
+only showing top 6 rows
+
+### T12 order lines whose month changes under the correction
++-----+------+--------+
+|lines|orders|net_ghs |
++-----+------+--------+
+|23   |13    |24302.24|
++-----+------+--------+
+
+
+### T13 sample lines that move month
++----------+-------+-------+-------------------+-------------------+--------+-----------+
+|order_id  |line_no|channel|order_ts           |order_ts_sim       |net     |export_date|
++----------+-------+-------+-------------------+-------------------+--------+-----------+
+|KK-1016004|1      |app    |2025-06-01 00:07:28|2025-05-31 23:07:28|121.99  |2025-06-02 |
+|KK-1018079|1      |app    |2025-07-01 00:14:42|2025-06-30 23:14:42|295.99  |2025-07-02 |
+|KK-1020203|2      |app    |2025-08-01 00:45:50|2025-07-31 23:45:50|196.99  |2025-08-02 |
+|KK-1020203|1      |app    |2025-08-01 00:45:50|2025-07-31 23:45:50|899.99  |2025-08-02 |
+|KK-1022482|2      |app    |2025-09-01 00:19:20|2025-08-31 23:19:20|15017.98|2025-09-02 |
+|KK-1022482|1      |app    |2025-09-01 00:19:20|2025-08-31 23:19:20|133.99  |2025-09-02 |
++----------+-------+-------+-------------------+-------------------+--------+-----------+
+only showing top 6 rows
+
+### T14 monthly totals recorded vs corrected (months that change)
++-------+--------------+------------+---------------+-------------+-----------+---------+
+|m      |lines_recorded|net_recorded|lines_corrected|net_corrected|delta_lines|delta_net|
++-------+--------------+------------+---------------+-------------+-----------+---------+
+|2025-05|3919          |3719058.36  |3920           |3719180.35   |1          |121.99   |
+|2025-07|3667          |5920248.34  |3668           |5921049.33   |1          |800.99   |
+|2025-08|3982          |3325038.81  |3984           |3340025.78   |2          |14986.97 |
+|2025-09|3940          |4343878.19  |3937           |4328062.22   |-3         |-15815.97|
+|2025-10|4194          |5479259.00  |4195           |5479111.81   |1          |-147.19  |
+|2025-11|4297          |4787922.27  |4296           |4787997.47   |-1         |75.20    |
+|2025-12|6521          |7542889.85  |6523           |7544691.82   |2          |1801.97  |
+|2026-02|4288          |4071564.04  |4287           |4069996.06   |-1         |-1567.98 |
+|2026-03|4519          |4300824.00  |4520           |4300274.69   |1          |-549.31  |
+|2026-04|4812          |4881721.90  |4809           |4881237.23   |-3         |-484.67  |
++-------+--------------+------------+---------------+-------------+-----------+---------+
+
+
+### T15 export file vs order month: lines whose corrected month differs from the month their export covers
++----------------------+-----------------------+-----+
+|recorded_month_differs|corrected_month_differs|count|
++----------------------+-----------------------+-----+
+|false                 |false                  |97409|
+|true                  |false                  |22   |
++----------------------+-----------------------+-----+
+
+
+### R1 is discount_ghs per line or per unit? promo lines with quantity >= 2
++-------------------------------+-----+
+|interpretation                 |count|
++-------------------------------+-----+
+|= qty x unit x pct (LINE total)|1776 |
++-------------------------------+-----+
+
+
+### R2 worked examples (promo, qty 1 and qty >= 2; non-promo; free gift)
++-------------+----------+-------+--------+--------------+----------+----+-------+------------+-------+
+|kind         |order_id  |line_no|quantity|unit_price_ghs|promo_code|pct |gross  |discount_ghs|net    |
++-------------+----------+-------+--------+--------------+----------+----+-------+------------+-------+
+|free gift    |KK-1028718|2      |1       |0.00          |FREEGIFT  |NULL|0.00   |0.00        |0.00   |
+|free gift    |KK-1024910|2      |1       |0.00          |FREEGIFT  |NULL|0.00   |0.00        |0.00   |
+|no promo     |KK-1000161|1      |1       |2480.99       |NULL      |NULL|2480.99|0.00        |2480.99|
+|no promo     |KK-1030378|3      |1       |133.99        |NULL      |NULL|133.99 |0.00        |133.99 |
+|promo, qty 1 |KK-1004301|2      |1       |19.00         |FS2412B   |40  |19.00  |7.60        |11.40  |
+|promo, qty 1 |KK-1034259|1      |1       |5753.99       |FS2601B   |30  |5753.99|1726.20     |4027.79|
+|promo, qty>=2|KK-1029425|1      |2       |133.99        |BLACKFRI25|20  |267.98 |53.60       |214.38 |
+|promo, qty>=2|KK-1016174|1      |2       |19.20         |FS2506A   |40  |38.40  |15.36       |23.04  |
++-------------+----------+-------+--------+--------------+----------+----+-------+------------+-------+
+
+
+### R3 worked correction examples: original kept, corrected alongside
++----------+-------+--------+--------------+------+-----------------+------------------+------+-------------+---------+
+|order_id  |line_no|quantity|unit_price_ghs|gross |discount_original|discount_corrected|net   |net_corrected|status   |
++----------+-------+--------+--------------+------+-----------------+------------------+------+-------------+---------+
+|KK-1039373|1      |1       |184.99        |184.99|0.00             |46.25             |184.99|138.74       |delivered|
+|KK-1039404|1      |2       |133.99        |267.98|0.00             |67.00             |267.98|200.98       |returned |
+|KK-1039410|1      |2       |131.99        |263.98|0.00             |66.00             |263.98|197.98       |delivered|
+|KK-1039413|3      |2       |459.99        |919.98|0.00             |230.00            |919.98|689.98       |delivered|
+|KK-1039416|1      |2       |133.99        |267.98|0.00             |67.00             |267.98|200.98       |delivered|
+|KK-1039422|5      |2       |81.99         |163.98|0.00             |41.00             |163.98|122.98       |delivered|
+|KK-1039426|1      |2       |133.99        |267.98|0.00             |67.00             |267.98|200.98       |delivered|
++----------+-------+--------+--------------+------+-----------------+------------------+------+-------------+---------+
+
+
+### S1 money by status (latest copy): gross, discount, net, net after Finance corrections
++---------+-----+------+-----------+------------+-----------+-----------------+
+|status   |lines|orders|gross_ghs  |discount_ghs|net_ghs    |net_corrected_ghs|
++---------+-----+------+-----------+------------+-----------+-----------------+
+|delivered|81919|47788 |93785645.99|2123434.28  |91662211.71|91660515.21      |
+|pending  |11042|7378  |16114750.35|304470.67   |15810279.68|15810279.68      |
+|cancelled|5557 |3242  |5534439.34 |96084.41    |5438354.93 |5438024.43       |
+|returned |3209 |1849  |5125364.01 |51754.73    |5073609.28 |5073427.28       |
++---------+-----+------+-----------+------------+-----------+-----------------+
+
+S2 rule 'delivered only': net corrected 91660515.21 GHS = 77.7% of all order value
+S2 rule 'delivered + pending': net corrected 107470794.89 GHS = 91.1% of all order value
+S2 rule 'all except cancelled': net corrected 112544222.17 GHS = 95.4% of all order value
+S2 rule 'all statuses (order value)': net corrected 117982246.60 GHS = 100.0% of all order value
+
+### S3 status mix by order month (latest copy): is 'pending' just orders not yet finished at export time?
++-------+---------+-------+---------+--------+
+|m      |delivered|pending|cancelled|returned|
++-------+---------+-------+---------+--------+
+|2024-10|2378     |263    |152      |97      |
+|2024-11|2493     |482    |149      |104     |
+|2024-12|3932     |332    |284      |169     |
+|2025-01|2357     |469    |202      |86      |
+|2025-02|2588     |362    |168      |108     |
+|2025-03|2789     |451    |196      |98      |
+|2025-04|2810     |409    |240      |138     |
+|2025-05|3200     |409    |200      |110     |
+|2025-06|2911     |478    |222      |124     |
+|2025-07|2943     |413    |180      |131     |
+|2025-08|3223     |441    |200      |118     |
+|2025-09|3193     |439    |188      |120     |
+|2025-10|3332     |512    |206      |144     |
+|2025-11|3886     |1      |263      |147     |
+|2025-12|5457     |462    |391      |211     |
+|2026-01|3286     |542    |219      |151     |
+|2026-02|3341     |593    |253      |101     |
+|2026-03|3498     |630    |266      |125     |
+|2026-04|3945     |506    |238      |123     |
+|2026-05|4057     |498    |231      |145     |
+|2026-06|3804     |580    |289      |156     |
+|2026-07|4046     |557    |314      |156     |
+|2026-08|4197     |652    |263      |171     |
+|2026-09|4253     |561    |243      |176     |
++-------+---------+-------+---------+--------+
+
+
+### S4 pending lines by age at export (days between order and export)
++-------------+-----+
+|age_at_export|count|
++-------------+-----+
+|<= 7 days    |11042|
++-------------+-----+
+
+
+### S5 orders whose lines have mixed statuses
++---+-----+
+|n  |count|
++---+-----+
+|1  |55561|
+|2  |2348 |
++---+-----+
+
+
+### A1 eligible lines (product in promo category, inside window) using recorded time: carries the code / no code / other code
++-------------------+-----+----------+------------+----------+
+|group              |lines|gross_ghs |discount_ghs|net_ghs   |
++-------------------+-----+----------+------------+----------+
+|1 carries this code|5485 |9335342.57|2381244.16  |6954098.41|
+|2 no code          |994  |1247298.39|0.00        |1247298.39|
+|3 other code       |67   |0.00      |0.00        |0.00      |
++-------------------+-----+----------+------------+----------+
+
+
+### A1 eligible lines (product in promo category, inside window) using simulated corrected time: carries the code / no code / other code
++-------------------+-----+-----------+------------+----------+
+|group              |lines|gross_ghs  |discount_ghs|net_ghs   |
++-------------------+-----+-----------+------------+----------+
+|1 carries this code|6204 |10173656.76|2575744.09  |7597912.67|
+|2 no code          |1081 |1383144.96 |0.00        |1383144.96|
+|3 other code       |77   |0.00       |0.00        |0.00      |
++-------------------+-----+-----------+------------+----------+
+
+
+### A2 all coded lines: inside vs outside window, recorded vs corrected time
++------------------+-------------------+-----+----------+
+|in_window_recorded|in_window_corrected|lines|net_ghs   |
++------------------+-------------------+-----+----------+
+|true              |true               |5485 |6954098.41|
+|false             |true               |719  |643814.26 |
++------------------+-------------------+-----+----------+
+
+
+### A3 eligible lines WITHOUT code (corrected time): discount recorded? channel? hero?
++--------+----------+-------+-----+
+|channel |discounted|is_hero|count|
++--------+----------+-------+-----+
+|app     |false     |true   |229  |
+|app     |false     |false  |232  |
+|web     |false     |true   |251  |
+|web     |false     |false  |249  |
+|whatsapp|false     |false  |60   |
+|whatsapp|false     |true   |60   |
++--------+----------+-------+-----+
+
+
+### A4 eligible-no-code lines: what price did the clickstream purchase event show?
++-----------------------+-----+
+|ev                     |count|
++-----------------------+-----+
+|event shows lower price|1426 |
++-----------------------+-----+
+
+
+### A5 coded lines by promotion type and hero/non-hero (corrected time, in window)
++-------------------+-------+-----+--------+----------+
+|type               |is_hero|lines|products|net_ghs   |
++-------------------+-------+-----+--------+----------+
+|category flash sale|false  |3041 |592     |3981979.53|
+|category flash sale|true   |2637 |48      |2899147.02|
+|store-wide (ALL)   |false  |269  |135     |163832.75 |
+|store-wide (ALL)   |true   |257  |1       |552953.37 |
++-------------------+-------+-----+--------+----------+
+
+
+### E1 status history of re-exported lines (earlier -> later): any backwards moves?
++---------+---------+-----+
+|earlier  |later    |count|
++---------+---------+-----+
+|delivered|delivered|3375 |
+|pending  |delivered|511  |
+|cancelled|cancelled|230  |
+|returned |returned |128  |
+|pending  |cancelled|33   |
+|pending  |returned |19   |
++---------+---------+-----+
+
+
+### E2 re-export completeness: share of the original export's lines present in the re-export
++--------------+-----------+
+|original_lines|in_reexport|
++--------------+-----------+
+|4296          |4296       |
++--------------+-----------+
+
+
+### E3 net value of re-exported month under each rule (Nov 2025 lines)
++-----------+-----+-----------------+------------------+
+|export_date|lines|delivered_net_ghs|all_status_net_ghs|
++-----------+-----+-----------------+------------------+
+|2025-12-02 |4296 |3944328.25       |4787997.47        |
+|2026-01-05 |4296 |4406009.35       |4787997.47        |
++-----------+-----+-----------------+------------------+
+
+
+### E4 quarantined corrections (kept, not applied, not counted as discount)
++-----------+-------+--------------------+-------------------------+----------+
+|order_id   |line_no|correct_discount_ghs|reason                   |raised_on |
++-----------+-------+--------------------+-------------------------+----------+
+|KK-94277295|1      |100.00              |customer complaint refund|2026-09-18|
+|KK-97820888|1      |346.00              |customer complaint refund|2026-09-18|
+|KK-97696443|1      |372.00              |customer complaint refund|2026-09-18|
+|KK-92266425|1      |198.00              |customer complaint refund|2026-09-18|
+|KK-91950602|1      |120.00              |customer complaint refund|2026-09-18|
++-----------+-------+--------------------+-------------------------+----------+
+
+
+### T16 every export copy of the 23 lines that move month: which file holds them, and which month does that file cover?
++----------+-------+-------------------+-------------------+-----------+-------------+----------------------------+---------------------------+
+|order_id  |line_no|order_ts           |order_ts_sim       |export_date|export_covers|corrected_month_matches_file|recorded_month_matches_file|
++----------+-------+-------------------+-------------------+-----------+-------------+----------------------------+---------------------------+
+|KK-1016004|1      |2025-06-01 00:07:28|2025-05-31 23:07:28|2025-06-02 |2025-05      |true                        |false                      |
+|KK-1018079|1      |2025-07-01 00:14:42|2025-06-30 23:14:42|2025-07-02 |2025-06      |true                        |false                      |
+|KK-1020203|1      |2025-08-01 00:45:50|2025-07-31 23:45:50|2025-08-02 |2025-07      |true                        |false                      |
+|KK-1020203|2      |2025-08-01 00:45:50|2025-07-31 23:45:50|2025-08-02 |2025-07      |true                        |false                      |
+|KK-1022482|1      |2025-09-01 00:19:20|2025-08-31 23:19:20|2025-09-02 |2025-08      |true                        |false                      |
+|KK-1022482|2      |2025-09-01 00:19:20|2025-08-31 23:19:20|2025-09-02 |2025-08      |true                        |false                      |
+|KK-1022496|1      |2025-09-01 00:59:51|2025-08-31 23:59:51|2025-09-02 |2025-08      |true                        |false                      |
+|KK-1022496|2      |2025-09-01 00:59:51|2025-08-31 23:59:51|2025-09-02 |2025-08      |true                        |false                      |
+|KK-1024732|1      |2025-10-01 00:50:11|2025-09-30 23:50:11|2025-10-02 |2025-09      |true                        |false                      |
+|KK-1027006|1      |2025-11-01 00:20:22|2025-10-31 23:20:22|2025-11-02 |2025-10      |true                        |false                      |
+|KK-1027006|2      |2025-11-01 00:20:22|2025-10-31 23:20:22|2025-11-02 |2025-10      |true                        |false                      |
+|KK-1029557|1      |2025-12-01 00:43:02|2025-11-30 23:43:02|2025-12-02 |2025-11      |true                        |false                      |
+|KK-1029557|1      |2025-12-01 00:43:02|2025-11-30 23:43:02|2026-01-05 |2025-12      |false                       |true                       |
+|KK-1033230|1      |2026-01-01 00:13:57|2025-12-31 23:13:57|2026-01-02 |2025-12      |true                        |false                      |
+|KK-1033245|1      |2026-01-01 00:15:47|2025-12-31 23:15:47|2026-01-02 |2025-12      |true                        |false                      |
+|KK-1033245|2      |2026-01-01 00:15:47|2025-12-31 23:15:47|2026-01-02 |2025-12      |true                        |false                      |
+|KK-1035681|1      |2026-02-01 00:44:17|2026-01-31 23:44:17|2026-02-02 |2026-01      |true                        |false                      |
+|KK-1035681|2      |2026-02-01 00:44:17|2026-01-31 23:44:17|2026-02-02 |2026-01      |true                        |false                      |
+|KK-1035681|3      |2026-02-01 00:44:17|2026-01-31 23:44:17|2026-02-02 |2026-01      |true                        |false                      |
+|KK-1038005|1      |2026-03-01 00:03:45|2026-02-28 23:03:45|2026-03-02 |2026-02      |true                        |false                      |
+|KK-1038005|2      |2026-03-01 00:03:45|2026-02-28 23:03:45|2026-03-02 |2026-02      |true                        |false                      |
+|KK-1040672|1      |2026-04-01 00:14:51|2026-03-31 23:14:51|2026-04-02 |2026-03      |true                        |false                      |
+|KK-1040672|2      |2026-04-01 00:14:51|2026-03-31 23:14:51|2026-04-02 |2026-03      |true                        |false                      |
+|KK-1040672|3      |2026-04-01 00:14:51|2026-03-31 23:14:51|2026-04-02 |2026-03      |true                        |false                      |
++----------+-------+-------------------+-------------------+-----------+-------------+----------------------------+---------------------------+
+
+
+### T17 summary per line: copies, and whether ANY regular (non-re-export) copy matches the corrected month
++------+------------------------+------------------------------+-----+
+|copies|exports                 |regular_copy_matches_corrected|count|
++------+------------------------+------------------------------+-----+
+|1     |[2025-06-02]            |1                             |1    |
+|1     |[2025-07-02]            |1                             |1    |
+|1     |[2025-08-02]            |1                             |2    |
+|1     |[2025-09-02]            |1                             |4    |
+|1     |[2025-10-02]            |1                             |1    |
+|1     |[2025-11-02]            |1                             |2    |
+|2     |[2025-12-02, 2026-01-05]|1                             |1    |
+|1     |[2026-01-02]            |1                             |3    |
+|1     |[2026-02-02]            |1                             |3    |
+|1     |[2026-03-02]            |1                             |2    |
+|1     |[2026-04-02]            |1                             |3    |
++------+------------------------+------------------------------+-----+
+

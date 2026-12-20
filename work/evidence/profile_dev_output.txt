@@ -1,0 +1,583 @@
+WARNING: Using incubator modules: jdk.incubator.vector
+26/12/14 08:04:13 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/14 08:04:15 INFO SparkContext: Running Spark version 4.1.2
+26/12/14 08:04:15 INFO SparkContext: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 08:04:15 INFO SparkContext: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 08:04:15 INFO ResourceUtils: ==============================================================
+26/12/14 08:04:15 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/14 08:04:15 INFO ResourceUtils: ==============================================================
+26/12/14 08:04:15 INFO SparkContext: Submitted application: kk-dev-profiling
+26/12/14 08:04:15 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 08:04:15 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 08:04:15 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 08:04:15 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 08:04:15 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 08:04:16 INFO Utils: Successfully started service 'sparkDriver' on port 44477.
+26/12/14 08:04:16 INFO SparkEnv: Registering MapOutputTracker
+26/12/14 08:04:16 INFO SparkEnv: Registering BlockManagerMaster
+26/12/14 08:04:16 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/14 08:04:16 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/14 08:04:16 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/14 08:04:16 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-e87dcef4-c30d-4688-9cf6-9f1fae6ca4d7
+26/12/14 08:04:16 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/14 08:04:16 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/14 08:04:16 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/14 08:04:16 INFO SparkContext: Added JAR file:///opt/iceberg/iceberg-spark-runtime-4.1_2.13-1.11.0.jar at spark://f3762f61ad8e:44477/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797235455563
+26/12/14 08:04:16 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/14 08:04:16 INFO ResourceProfile: Limiting resource is cpu
+26/12/14 08:04:16 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/14 08:04:17 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 08:04:17 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 08:04:17 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 08:04:17 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 08:04:17 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 08:04:17 INFO Executor: Starting executor ID driver on host f3762f61ad8e
+26/12/14 08:04:17 INFO Executor: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 08:04:17 INFO Executor: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 08:04:17 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/14 08:04:17 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@2ef85f76 for default.
+26/12/14 08:04:17 INFO Executor: Fetching spark://f3762f61ad8e:44477/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797235455563
+26/12/14 08:04:17 INFO TransportClientFactory: Successfully created connection to f3762f61ad8e/172.20.0.2:44477 after 35 ms (0 ms spent in bootstraps)
+26/12/14 08:04:17 INFO Utils: Fetching spark://f3762f61ad8e:44477/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to /tmp/spark-60d5bbba-1d65-4c1a-9dfb-18e7e89420ec/userFiles-e62e8e4b-5b88-481f-96c4-695dc286f19b/fetchFileTemp3319102168688635096.tmp
+26/12/14 08:04:17 INFO Executor: Adding file:/tmp/spark-60d5bbba-1d65-4c1a-9dfb-18e7e89420ec/userFiles-e62e8e4b-5b88-481f-96c4-695dc286f19b/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to class loader default
+26/12/14 08:04:17 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 39857.
+26/12/14 08:04:17 INFO NettyBlockTransferService: Server created on f3762f61ad8e:39857
+26/12/14 08:04:17 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/14 08:04:17 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, f3762f61ad8e, 39857, None)
+26/12/14 08:04:17 INFO BlockManagerMasterEndpoint: Registering block manager f3762f61ad8e:39857 with 2.2 GiB RAM, BlockManagerId(driver, f3762f61ad8e, 39857, None)
+26/12/14 08:04:17 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, f3762f61ad8e, 39857, None)
+26/12/14 08:04:17 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, f3762f61ad8e, 39857, None)
+26/12/14 08:04:17 INFO RollingEventLogFilesWriter: Logging events to file:/home/jovyan/lake/spark-events/eventlog_v2_local-1797235457067/events_1_local-1797235457067.zstd
+session timezone: Etc/UTC
+old layout schema:
+root
+ |-- event_id: string (nullable = true)
+ |-- session_id: string (nullable = true)
+ |-- customer_id: long (nullable = true)
+ |-- product_id: integer (nullable = true)
+ |-- event_type: string (nullable = true)
+ |-- event_ts: timestamp_ntz (nullable = true)
+ |-- price_ghs: double (nullable = true)
+ |-- device: string (nullable = true)
+ |-- city: string (nullable = true)
+ |-- referrer: string (nullable = true)
+ |-- order_id: string (nullable = true)
+ |-- src_file: string (nullable = false)
+
+new layout schema:
+root
+ |-- event_id: string (nullable = true)
+ |-- session_id: string (nullable = true)
+ |-- customer_id: long (nullable = true)
+ |-- product_id: integer (nullable = true)
+ |-- event_type: string (nullable = true)
+ |-- event_ts: timestamp (nullable = true)
+ |-- price_pesewas: long (nullable = true)
+ |-- device: string (nullable = true)
+ |-- city: string (nullable = true)
+ |-- referrer: string (nullable = true)
+ |-- order_id: string (nullable = true)
+ |-- app_version: string (nullable = true)
+ |-- ingest_date: date (nullable = true)
+ |-- src_file: string (nullable = false)
+
+
+### O1a old layout price_ghs by event_type
++----------+------+----------+----+------+-------+
+|event_type|rows  |null_price|min |p50   |max    |
++----------+------+----------+----+------+-------+
+|cart_add  |72714 |0         |0.0 |148.99|9349.99|
+|page_view |534569|0         |0.0 |148.99|9349.99|
+|purchase  |33537 |0         |0.0 |135.99|9349.99|
+|search    |44708 |44708     |NULL|NULL  |NULL   |
+|wishlist  |27993 |0         |2.1 |148.99|9349.99|
++----------+------+----------+----+------+-------+
+
+
+### O1b new layout price_pesewas by event_type
++-----------+-------+----------+----+-----+------+
+|event_type |rows   |null_price|min |p50  |max   |
++-----------+-------+----------+----+-----+------+
+|add_to_cart|148089 |0         |0   |13399|934999|
+|purchase   |68589  |0         |0   |13399|934999|
+|search     |90811  |90811     |NULL|NULL |NULL  |
+|view       |1086982|0         |0   |13399|934999|
+|wishlist   |57081  |0         |204 |13399|934999|
++-----------+-------+----------+----+-----+------+
+
+
+### O1c event price / catalogue list_price_ghs (old)
++------------------+---+---+
+|p05               |p50|p95|
++------------------+---+---+
+|0.7999995778800715|1.0|1.0|
++------------------+---+---+
+
+
+### O1d event price / catalogue list_price_ghs (new)
++----------------+-----+-----+
+|p05             |p50  |p95  |
++----------------+-----+-----+
+|79.9999786096028|100.0|100.0|
++----------------+-----+-----+
+
+
+### O1e sample records old (with list price)
++--------+----------+-------------------+----------+---------+--------------+
+|event_id|event_type|event_ts           |product_id|price_ghs|list_price_ghs|
++--------+----------+-------------------+----------+---------+--------------+
+|E0      |page_view |2024-10-01 19:47:01|10154     |144.99   |144.99        |
+|E1      |cart_add  |2024-10-01 13:22:02|10043     |899.99   |899.99        |
+|E10     |page_view |2024-10-01 09:36:14|10099     |194.99   |194.99        |
++--------+----------+-------------------+----------+---------+--------------+
+only showing top 3 rows
+
+### O1f sample records new (with list price)
++---------+----------+-------------------+----------+-------------+--------------+-----------+
+|event_id |event_type|event_ts           |product_id|price_pesewas|list_price_ghs|app_version|
++---------+----------+-------------------+----------+-------------+--------------+-----------+
+|ev1000000|view      |2025-10-26 20:32:46|10351     |15399        |153.99        |5.3.0      |
+|ev1000001|view      |2025-10-26 19:40:45|10894     |5499         |54.99         |5.3.0      |
+|ev1000002|view      |2025-10-26 15:13:21|10254     |26299        |262.99        |5.3.0      |
++---------+----------+-------------------+----------+-------------+--------------+-----------+
+only showing top 3 rows
+
+### O1g event_ts range per layout
++------+-------------------+-------------------+
+|layout|min_ts             |max_ts             |
++------+-------------------+-------------------+
+|old   |2024-10-01 00:01:06|2025-07-11 23:47:10|
+|new   |2025-07-14 00:22:52|2026-10-01 00:34:56|
++------+-------------------+-------------------+
+
+
+### O1h hour-of-day profile (% of rows)
++----+-------+-------+
+|hour|old_pct|new_pct|
++----+-------+-------+
+|0   |1.42   |1.41   |
+|1   |0.84   |0.91   |
+|2   |0.61   |0.57   |
+|3   |0.43   |0.42   |
+|4   |0.38   |0.45   |
+|5   |0.7    |0.7    |
+|6   |1.49   |1.37   |
+|7   |2.54   |2.5    |
+|8   |3.36   |3.66   |
+|9   |4.27   |4.46   |
+|10  |5.41   |5.53   |
+|11  |6.06   |6.07   |
+|12  |6.18   |6.66   |
+|13  |6.2    |6.43   |
+|14  |5.08   |5.31   |
+|15  |4.86   |4.92   |
+|16  |5.19   |5.04   |
+|17  |5.46   |5.47   |
+|18  |6.72   |6.6    |
+|19  |8.05   |7.79   |
+|20  |8.58   |8.2    |
+|21  |7.87   |7.38   |
+|22  |5.43   |5.41   |
+|23  |2.86   |2.75   |
++----+-------+-------+
+
+
+### O1i app_version values (new)
++-----------+------+
+|app_version|count |
++-----------+------+
+|NULL       |659427|
+|5.3.0      |237559|
+|5.4.4      |237108|
+|5.2.1      |198557|
+|5.1.0      |79442 |
+|5.0.2      |39459 |
++-----------+------+
+
+
+### O1j July 2025 coverage
++------+-----+-------------------+-------------------+
+|layout|rows |min                |max                |
++------+-----+-------------------+-------------------+
+|old   |34675|2025-07-01 00:01:41|2025-07-11 23:47:10|
+|new   |45343|2025-07-14 00:22:52|2025-07-31 23:59:59|
++------+-----+-------------------+-------------------+
+
+O1k event_ids present in BOTH layouts: 0
+
+### O1l sample event present in both layouts
++--------+----------+--------+-----+------+
+|event_id|event_type|event_ts|price|layout|
++--------+----------+--------+-----+------+
++--------+----------+--------+-----+------+
+
+
+### O2a new layout rows per file
++-----+---------+---+---------+
+|files|min(rows)|p50|max(rows)|
++-----+---------+---+---------+
+|9188 |12       |27 |8242     |
++-----+---------+---+---------+
+
+
+### O2b files per ingest month
++-------+----+-----+-------------+------+
+|month  |days|files|max_files_day|rows  |
++-------+----+-----+-------------+------+
+|2025-07|18  |1728 |96           |44899 |
+|2025-08|31  |2976 |96           |83844 |
+|2025-09|30  |2880 |96           |83258 |
+|2025-10|31  |1266 |96           |90076 |
+|2025-11|30  |30   |1            |93771 |
+|2025-12|31  |31   |1            |136246|
+|2026-01|31  |31   |1            |90159 |
+|2026-02|28  |29   |2            |96634 |
+|2026-03|31  |31   |1            |99385 |
+|2026-04|30  |30   |1            |100528|
+|2026-05|31  |31   |1            |104340|
+|2026-06|30  |30   |1            |102156|
+|2026-07|31  |31   |1            |107473|
+|2026-08|31  |31   |1            |111233|
+|2026-09|30  |30   |1            |106943|
+|2026-10|3   |3    |1            |607   |
++-------+----+-----+-------------+------+
+
+
+### O2c old layout rows per file
++-----+----------+----------+
+|files|min(count)|max(count)|
++-----+----------+----------+
+|10   |35086     |99610     |
++-----+----------+----------+
+
+
+### O3a customer_id pattern by source type
++--------+-------+-----+---------+---------+
+|cid_type|pattern|rows |min_value|max_value|
++--------+-------+-----+---------+---------+
+|bigint  |digits |31961|100001   |99978    |
+|string  |other  |74062|C0000003 |C0299992 |
++--------+-------+-----+---------+---------+
+
+
+### O3b sample customer_id per type
++--------+--------------------------------------------------+
+|cid_type|examples                                          |
++--------+--------------------------------------------------+
+|bigint  |[100001, 100024, 100040, 100059, 100078]          |
+|string  |[C0000003, C0000010, C0000028, C0000057, C0000059]|
++--------+--------------------------------------------------+
+
+
+### O3c non-digit customer_id examples
++-----------+-----+
+|customer_id|count|
++-----------+-----+
+|C0100001   |506  |
+|C0091123   |133  |
+|C0278848   |77   |
+|C0273984   |59   |
+|C0010913   |54   |
+|C0031215   |51   |
+|C0095536   |49   |
+|C0197295   |33   |
+|C0262022   |33   |
+|C0122048   |29   |
++-----------+-----+
+only showing top 10 rows
+
+### O3d normalised customer_id range per source type
++--------+----------------+-------+-------+--------+
+|cid_type|not_normalisable|min_cid|max_cid|distinct|
++--------+----------------+-------+-------+--------+
+|string  |0               |3      |299992 |34137   |
+|bigint  |0               |18     |299989 |16531   |
++--------+----------------+-------+-------+--------+
+
+
+### O3e clickstream customer_id range
++---+------+--------+
+|min|max   |distinct|
++---+------+--------+
+|0  |299997|111755  |
++---+------+--------+
+
+
+### O3f order customers (normalised) also seen in clickstream
++--------+------------------+-------------------+
+|cid_type|distinct_customers|seen_in_clickstream|
++--------+------------------+-------------------+
+|string  |34137             |34137              |
+|bigint  |16531             |16531              |
++--------+------------------+-------------------+
+
+O3g customers (normalised) present in BOTH the bigint and string eras: 3328
+
+### O3h purchase events: same customer in clickstream and order? (join on order_id, normalised id)
++--------------+-------------+
+|matched_orders|same_customer|
++--------------+-------------+
+|38893         |38893        |
++--------------+-------------+
+
+
+### O4a per export: rows, keys, order_ts and exported_at range
++-----------+----+----+-------------------+-------------------+-------------+-------------------+
+|export_date|rows|keys|min_order_ts       |max_order_ts       |n_exported_at|max_exported_at    |
++-----------+----+----+-------------------+-------------------+-------------+-------------------+
+|2024-11-02 |2890|2890|2024-10-01 00:53:56|2024-10-31 23:37:35|1            |2024-11-02 02:15:00|
+|2024-12-02 |3228|3228|2024-11-01 00:54:48|2024-11-30 23:55:50|1            |2024-12-02 02:15:00|
+|2025-01-02 |4717|4717|2024-12-01 04:44:43|2024-12-31 23:35:26|1            |2025-01-02 02:15:00|
+|2025-02-02 |3114|3114|2025-01-01 00:35:46|2025-01-31 22:53:46|1            |2025-02-02 02:15:00|
+|2025-03-02 |3226|3226|2025-02-01 00:57:05|2025-02-28 23:32:35|1            |2025-03-02 02:15:00|
+|2025-04-02 |3534|3534|2025-03-01 00:57:47|2025-03-31 23:56:44|1            |2025-04-02 02:15:00|
+|2025-05-02 |3597|3597|2025-04-01 02:54:41|2025-04-30 23:49:21|1            |2025-05-02 02:15:00|
+|2025-06-02 |3920|3920|2025-05-01 02:20:43|2025-06-01 00:07:28|1            |2025-06-02 02:15:00|
+|2025-07-02 |3735|3735|2025-06-01 02:31:29|2025-07-01 00:14:42|1            |2025-07-02 02:15:00|
+|2025-08-02 |3668|3668|2025-07-01 00:18:45|2025-08-01 00:45:50|1            |2025-08-02 02:15:00|
+|2025-09-02 |3984|3984|2025-08-01 00:27:50|2025-09-01 00:59:51|1            |2025-09-02 02:15:00|
+|2025-10-02 |3937|3937|2025-09-01 00:46:51|2025-10-01 00:50:11|1            |2025-10-02 02:15:00|
+|2025-11-02 |4195|4195|2025-10-01 01:39:29|2025-11-01 00:20:22|1            |2025-11-02 02:15:00|
+|2025-12-02 |4296|4296|2025-11-01 02:22:57|2025-12-01 00:43:02|1            |2025-12-02 02:15:00|
+|2026-01-02 |6523|6523|2025-12-01 01:02:31|2026-01-01 00:15:47|1            |2026-01-02 02:15:00|
+|2026-01-05 |4296|4296|2025-11-01 02:22:57|2025-12-01 00:43:02|1            |2026-01-05 02:15:00|
+|2026-02-02 |4198|4198|2026-01-01 02:56:21|2026-02-01 00:44:17|1            |2026-02-02 02:15:00|
+|2026-03-02 |4287|4287|2026-02-01 03:05:02|2026-03-01 00:03:45|1            |2026-03-02 02:15:00|
+|2026-04-02 |4520|4520|2026-03-01 01:24:19|2026-04-01 00:14:51|1            |2026-04-02 02:15:00|
+|2026-05-02 |4809|4809|2026-04-01 02:19:33|2026-04-30 23:51:45|1            |2026-05-02 02:15:00|
+|2026-06-02 |4931|4931|2026-05-01 01:35:39|2026-05-31 23:29:30|1            |2026-06-02 02:15:00|
+|2026-07-02 |4829|4829|2026-06-01 02:03:15|2026-06-30 23:51:53|1            |2026-07-02 02:15:00|
+|2026-08-02 |5073|5073|2026-07-01 00:57:17|2026-07-31 23:57:11|1            |2026-08-02 02:15:00|
+|2026-09-02 |5283|5283|2026-08-01 00:11:31|2026-08-31 23:49:15|1            |2026-09-02 02:15:00|
+|2026-10-02 |5233|5233|2026-09-01 00:11:05|2026-09-30 23:55:32|1            |2026-10-02 02:15:00|
++-----------+----+----+-------------------+-------------------+-------------+-------------------+
+
+
+### O4b 2026-01-02 export: rows by order month
++-----------+-----+
+|order_month|count|
++-----------+-----+
+|2025-12    |6520 |
+|2026-01    |3    |
++-----------+-----+
+
+
+### O4c how many exports each order line appears in
++---+-----+
+|n  |count|
++---+-----+
+|1  |97431|
+|2  |4296 |
++---+-----+
+
+
+### O4d export combinations for repeated lines
++------------------------+-----+
+|exports                 |count|
++------------------------+-----+
+|[2025-12-02, 2026-01-05]|4296 |
++------------------------+-----+
+
+O4e 2026-01-05 lines also in 2025-12-02: 4296 of 4296
+
+### O4f columns that differ between 2026-01-05 and 2025-12-02 copies
++-----------+----------+--------+--------------+------------+----------+--------+-------+----+------+-----------+
+|customer_id|product_id|quantity|unit_price_ghs|discount_ghs|promo_code|order_ts|channel|city|status|exported_at|
++-----------+----------+--------+--------------+------------+----------+--------+-------+----+------+-----------+
+|0          |0         |0       |0             |0           |0         |0       |0      |0   |563   |4296       |
++-----------+----------+--------+--------------+------------+----------+--------+-------+----+------+-----------+
+
+
+### O4g sample line in both exports
++----------+-------+-----------+-----------+--------+--------------+------------+---------+-------------------+-------------------+
+|order_id  |line_no|export_date|customer_id|quantity|unit_price_ghs|discount_ghs|status   |order_ts           |exported_at        |
++----------+-------+-----------+-----------+--------+--------------+------------+---------+-------------------+-------------------+
+|KK-1027112|1      |2025-12-02 |C0121435   |1       |16.10         |0.00        |delivered|2025-11-01 17:27:43|2025-12-02 02:15:00|
+|KK-1027112|2      |2025-12-02 |C0121435   |1       |45.99         |0.00        |delivered|2025-11-01 17:27:43|2025-12-02 02:15:00|
+|KK-1027112|1      |2026-01-05 |C0121435   |1       |16.10         |0.00        |delivered|2025-11-01 17:27:43|2026-01-05 02:15:00|
+|KK-1027112|2      |2026-01-05 |C0121435   |1       |45.99         |0.00        |delivered|2025-11-01 17:27:43|2026-01-05 02:15:00|
++----------+-------+-----------+-----------+--------+--------------+------------+---------+-------------------+-------------------+
+
+O4h duplicate keys inside a single export: 0
+
+### O4i status values
++---------+-----+
+|status   |count|
++---------+-----+
+|delivered|85294|
+|pending  |11605|
+|cancelled|5787 |
+|returned |3337 |
++---------+-----+
+
+O5a old: rows=713,521 distinct event_id=713,521 distinct full rows=713,521 -> surplus rows=0
+O5a new: rows=1,451,552 distinct event_id=1,443,310 distinct full rows=1,443,310 -> surplus rows=8,242
+O5b both layouts: rows=2,165,073 distinct event_id=2,156,831
+
+### O5c new-layout duplicate ids: copies / files / ingest days / content variants
++---+-----+----+--------+-----+
+|n  |files|days|variants|count|
++---+-----+----+--------+-----+
+|2  |2    |2   |1       |8242 |
++---+-----+----+--------+-----+
+
+
+### O5d sample duplicated event
++---------+----------+-------------------+-------------+-----------+-------------------------+
+|event_id |event_type|event_ts           |price_pesewas|ingest_date|file                     |
++---------+----------+-------------------+-------------+-----------+-------------------------+
+|ev1363845|wishlist  |2026-02-10 00:41:58|19599        |2026-02-10 |part-00000.parquet       |
+|ev1363845|wishlist  |2026-02-10 00:41:58|19599        |2026-02-16 |part-00001-resend.parquet|
+|ev1364387|view      |2026-02-10 00:27:20|153999       |2026-02-10 |part-00000.parquet       |
+|ev1364387|view      |2026-02-10 00:27:20|153999       |2026-02-16 |part-00001-resend.parquet|
++---------+----------+-------------------+-------------+-----------+-------------------------+
+
+
+### O5e duplicate surplus by ingest month
++------------+
+|surplus_rows|
++------------+
+|8242        |
++------------+
+
+
+### F1 files whose name is not part-/mb- numbered (new layout)
++-----------+-------------------------+----+-------------------+-------------------+
+|ingest_date|file                     |rows|min_ts             |max_ts             |
++-----------+-------------------------+----+-------------------+-------------------+
+|2026-02-16 |part-00001-resend.parquet|8242|2026-02-09 23:45:25|2026-02-12 23:54:18|
++-----------+-------------------------+----+-------------------+-------------------+
+
+F2 resend-file rows that duplicate an earlier event_id: 8242 of 8242
+
+### F3 file naming pattern by period
++------+-----+----------+----------+
+|prefix|files|first_day |last_day  |
++------+-----+----------+----------+
+|part  |356  |2025-10-14|2026-10-03|
+|mb    |8832 |2025-07-14|2025-10-13|
++------+-----+----------+----------+
+
+
+### F4 event_type vocabulary per layout
++-----------+-------+------+
+|event_type |count  |layout|
++-----------+-------+------+
+|add_to_cart|148089 |new   |
+|purchase   |68589  |new   |
+|search     |90811  |new   |
+|view       |1086982|new   |
+|wishlist   |57081  |new   |
+|cart_add   |72714  |old   |
+|page_view  |534569 |old   |
+|purchase   |33537  |old   |
+|search     |44708  |old   |
+|wishlist   |27993  |old   |
++-----------+-------+------+
+
+
+### F5 events per day around the layout switch
++----------+------+-----+
+|d         |layout|count|
++----------+------+-----+
+|2025-07-08|old   |2367 |
+|2025-07-09|old   |4243 |
+|2025-07-10|old   |2702 |
+|2025-07-11|old   |4717 |
+|2025-07-14|new   |2870 |
+|2025-07-15|new   |2817 |
+|2025-07-16|new   |2643 |
+|2025-07-17|new   |2328 |
++----------+------+-----+
+
+
+### F6 app_version null share by event month (new)
++-------+--------+
+|m      |null_pct|
++-------+--------+
+|2025-07|44.2    |
+|2025-08|45.4    |
+|2025-09|45.7    |
+|2025-10|46.1    |
+|2025-11|47.1    |
+|2025-12|44.9    |
+|2026-01|45.3    |
+|2026-02|44.8    |
+|2026-03|44.6    |
+|2026-04|45.5    |
+|2026-05|45.8    |
+|2026-06|44.9    |
+|2026-07|45.1    |
+|2026-08|46.2    |
+|2026-09|45.4    |
+|2026-10|0.0     |
++-------+--------+
+
+
+### F7 status changes between 2025-12-02 and 2026-01-05 copies
++-----------------+-----------------+-----+
+|status_2025_12_02|status_2026_01_05|count|
++-----------------+-----------------+-----+
+|pending          |delivered        |511  |
+|pending          |cancelled        |33   |
+|pending          |returned         |19   |
++-----------------+-----------------+-----+
+
+
+### F8 orders lines and clickstream rows per month (seasonality check)
++-------+-----------+------+
+|m      |order_lines|events|
++-------+-----------+------+
+|2024-10|2890       |65105 |
+|2024-11|3228       |69379 |
+|2024-12|4717       |99500 |
+|2025-01|3114       |66927 |
+|2025-02|3226       |67682 |
+|2025-03|3534       |75008 |
+|2025-04|3597       |76400 |
+|2025-05|3919       |80625 |
+|2025-06|3735       |78220 |
+|2025-07|3667       |80018 |
+|2025-08|3982       |83750 |
+|2025-09|3940       |83265 |
+|2025-10|4194       |90342 |
+|2025-11|4297       |93531 |
+|2025-12|6521       |136291|
+|2026-01|4198       |90302 |
+|2026-02|4288       |96603 |
+|2026-03|4519       |99302 |
+|2026-04|4812       |100495|
+|2026-05|4931       |104270|
+|2026-06|4829       |102320|
+|2026-07|5073       |107420|
+|2026-08|5283       |111326|
+|2026-09|5233       |106946|
+|2026-10|NULL       |46    |
++-------+-----------+------+
+
+
+### F9 zero-price events per layout
++-----------+-----+------+
+|event_type |count|layout|
++-----------+-----+------+
+|page_view  |178  |old   |
+|purchase   |65   |old   |
+|cart_add   |65   |old   |
+|purchase   |158  |new   |
+|add_to_cart|158  |new   |
+|view       |405  |new   |
++-----------+-----+------+
+
+
+### F10 order lines per day around the clickstream gap (12-13 July 2025)
++----------+-----+
+|d         |count|
++----------+-----+
+|2025-07-10|114  |
+|2025-07-11|212  |
+|2025-07-12|4    |
+|2025-07-14|131  |
+|2025-07-15|99   |
++----------+-----+
+

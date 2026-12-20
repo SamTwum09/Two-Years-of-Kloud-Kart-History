@@ -1,0 +1,858 @@
+WARNING: Using incubator modules: jdk.incubator.vector
+26/12/14 08:33:35 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/14 08:33:39 INFO SparkContext: Running Spark version 4.1.2
+26/12/14 08:33:39 INFO SparkContext: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 08:33:39 INFO SparkContext: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 08:33:39 INFO ResourceUtils: ==============================================================
+26/12/14 08:33:39 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/14 08:33:39 INFO ResourceUtils: ==============================================================
+26/12/14 08:33:39 INFO SparkContext: Submitted application: kk-dev-profiling-reference
+26/12/14 08:33:39 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 08:33:39 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 08:33:39 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 08:33:39 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 08:33:39 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 08:33:40 INFO Utils: Successfully started service 'sparkDriver' on port 38311.
+26/12/14 08:33:40 INFO SparkEnv: Registering MapOutputTracker
+26/12/14 08:33:40 INFO SparkEnv: Registering BlockManagerMaster
+26/12/14 08:33:40 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/14 08:33:40 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/14 08:33:40 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/14 08:33:40 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-e46307e0-fce0-434a-b750-718748646fe2
+26/12/14 08:33:40 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/14 08:33:40 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/14 08:33:40 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/14 08:33:40 INFO SparkContext: Added JAR file:///opt/iceberg/iceberg-spark-runtime-4.1_2.13-1.11.0.jar at spark://f3762f61ad8e:38311/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797237219247
+26/12/14 08:33:41 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/14 08:33:41 INFO ResourceProfile: Limiting resource is cpu
+26/12/14 08:33:41 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/14 08:33:41 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 08:33:41 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 08:33:41 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 08:33:41 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 08:33:41 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 08:33:41 INFO Executor: Starting executor ID driver on host f3762f61ad8e
+26/12/14 08:33:41 INFO Executor: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 08:33:41 INFO Executor: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 08:33:41 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/14 08:33:41 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@2ef85f76 for default.
+26/12/14 08:33:41 INFO Executor: Fetching spark://f3762f61ad8e:38311/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797237219247
+26/12/14 08:33:41 INFO TransportClientFactory: Successfully created connection to f3762f61ad8e/172.20.0.2:38311 after 62 ms (0 ms spent in bootstraps)
+26/12/14 08:33:41 INFO Utils: Fetching spark://f3762f61ad8e:38311/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to /tmp/spark-ad404ea5-b68e-4050-8c0c-bd9931b1a9ee/userFiles-fb5ec327-104c-4c84-b05e-34ab85fe9905/fetchFileTemp1941229270537354008.tmp
+26/12/14 08:33:42 INFO Executor: Adding file:/tmp/spark-ad404ea5-b68e-4050-8c0c-bd9931b1a9ee/userFiles-fb5ec327-104c-4c84-b05e-34ab85fe9905/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to class loader default
+26/12/14 08:33:42 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 34721.
+26/12/14 08:33:42 INFO NettyBlockTransferService: Server created on f3762f61ad8e:34721
+26/12/14 08:33:42 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/14 08:33:42 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, f3762f61ad8e, 34721, None)
+26/12/14 08:33:42 INFO BlockManagerMasterEndpoint: Registering block manager f3762f61ad8e:34721 with 2.2 GiB RAM, BlockManagerId(driver, f3762f61ad8e, 34721, None)
+26/12/14 08:33:42 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, f3762f61ad8e, 34721, None)
+26/12/14 08:33:42 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, f3762f61ad8e, 34721, None)
+26/12/14 08:33:42 INFO RollingEventLogFilesWriter: Logging events to file:/home/jovyan/lake/spark-events/eventlog_v2_local-1797237221158/events_1_local-1797237221158.zstd
+rows: products 1200 | promotions 74 | corrections 35 | order lines (latest copy) 101727 | events (deduplicated) 2156831
+
+products schema:
+root
+ |-- product_id: integer (nullable = true)
+ |-- product_name: string (nullable = true)
+ |-- category: string (nullable = true)
+ |-- subcategory: string (nullable = true)
+ |-- brand: string (nullable = true)
+ |-- list_price_ghs: decimal(12,2) (nullable = true)
+ |-- launched_on: date (nullable = true)
+
+
+### P1 product_id uniqueness and nulls
++----+------------+---------------+-----------------+-------------+----------------+----------+-------------------+----------------+
+|rows|distinct_ids|null_product_id|null_product_name|null_category|null_subcategory|null_brand|null_list_price_ghs|null_launched_on|
++----+------------+---------------+-----------------+-------------+----------------+----------+-------------------+----------------+
+|1200|1200        |0              |0                |0            |0               |0         |0                  |0               |
++----+------------+---------------+-----------------+-------------+----------------+----------+-------------------+----------------+
+
+
+### P2 blank (empty/whitespace) strings per column
++------------+--------+-----------+-----+
+|product_name|category|subcategory|brand|
++------------+--------+-----------+-----+
+|0           |0       |0          |0    |
++------------+--------+-----------+-----+
+
+
+### P3 category values
++----------------------+--------+-------+
+|category              |products|subcats|
++----------------------+--------+-------+
+|Appliances            |216     |7      |
+|Fashion               |288     |6      |
+|Groceries             |288     |6      |
+|Phones and Accessories|408     |6      |
++----------------------+--------+-------+
+
+
+### P4 category variants after trim+lower (raw vs normalised distinct)
++---+----------+
+|raw|normalised|
++---+----------+
+|4  |4         |
++---+----------+
+
+
+### P5 subcategories used under more than one category
++-----------+----+
+|subcategory|cats|
++-----------+----+
++-----------+----+
+
+
+### P6 list_price_ghs range and validity
++----+------+-------+------------+--------+
+|min |p50   |max    |non_positive|over_50k|
++----+------+-------+------------+--------+
+|3.10|154.99|9349.99|0           |0       |
++----+------+-------+------------+--------+
+
+
+### P7 list price by category
++----------------------+-----+-------+
+|category              |min  |max    |
++----------------------+-----+-------+
+|Appliances            |98.99|9349.99|
+|Fashion               |25.99|758.99 |
+|Groceries             |3.10 |403.99 |
+|Phones and Accessories|15.40|4755.99|
++----------------------+-----+-------+
+
+
+### P8 launched_on range
++----------------+----------------+-----+
+|min(launched_on)|max(launched_on)|nulls|
++----------------+----------------+-----+
+|2022-04-16      |2026-05-21      |0    |
++----------------+----------------+-----+
+
+
+### P9 product names used by more than one product_id
++------------+---+----+------+
+|product_name|ids|cats|prices|
++------------+---+----+------+
++------------+---+----+------+
+
+
+### P10 order product_ids missing from catalogue
++-----+-----------------+
+|lines|distinct_products|
++-----+-----------------+
+|0    |0                |
++-----+-----------------+
+
+
+### P11 event product_ids missing from catalogue (null product_id counted separately)
++------------------+----------+------+
+|product_id_is_null|event_type|count |
++------------------+----------+------+
+|true              |search    |134996|
++------------------+----------+------+
+
+
+### P12 order lines dated before the product's launch
++-----+--------+--------------+--------------+
+|lines|products|min_days_early|max_days_early|
++-----+--------+--------------+--------------+
+|10   |8       |11            |451           |
++-----+--------+--------------+--------------+
+
+
+### P12b sample lines dated before launch
++----------+-------+----------+-----------------------+-----------+-------------------+--------------+---------+
+|order_id  |line_no|product_id|product_name           |launched_on|order_ts           |unit_price_ghs|status   |
++----------+-------+----------+-----------------------+-----------+-------------------+--------------+---------+
+|KK-1000947|5      |11188     |Ideal Snack P285       |2026-01-11 |2024-10-17 10:59:37|0.00          |delivered|
+|KK-1000936|3      |10990     |Frytol Snack Z87       |2025-03-08 |2024-10-17 11:39:34|0.00          |delivered|
+|KK-1002433|3      |11035     |Tasty Tom Beverage S132|2025-03-13 |2024-11-13 10:38:25|0.00          |delivered|
+|KK-1003310|2      |11039     |Gino Cooking Oil W136  |2025-01-12 |2024-11-29 21:10:58|0.00          |pending  |
+|KK-1007253|2      |11112     |Fanmilk Rice R209      |2025-10-03 |2025-01-20 20:13:55|0.00          |delivered|
+|KK-1007249|4      |11188     |Ideal Snack P285       |2026-01-11 |2025-01-20 21:02:55|0.00          |delivered|
+|KK-1010889|2      |11083     |Ideal Beverage O180    |2026-03-21 |2025-03-18 20:27:48|0.00          |delivered|
+|KK-1018031|2      |10916     |Royal Aroma Dairy D13  |2025-07-10 |2025-06-29 19:44:37|0.00          |pending  |
+|KK-1021878|4      |11057     |Milo Cooking Oil O154  |2026-01-30 |2025-08-23 21:59:13|0.00          |delivered|
+|KK-1028808|3      |11188     |Ideal Snack P285       |2026-01-11 |2025-11-21 14:32:32|0.00          |delivered|
++----------+-------+----------+-----------------------+-----------+-------------------+--------------+---------+
+
+
+### P13 order unit_price_ghs / catalogue list_price_ghs
++---+---+---+---+---+-----------------+-----------------+
+|p01|p05|p50|p95|p99|min              |max              |
++---+---+---+---+---+-----------------+-----------------+
+|1.0|1.0|1.0|1.0|1.0|0.000000000000000|1.000000000000000|
++---+---+---+---+---+-----------------+-----------------+
+
+
+### P14 order lines whose unit price differs from list price
++----------+---------+-----+
+|vs_list   |has_promo|count|
++----------+---------+-----+
+|below list|true     |223  |
+|equal     |false    |95300|
+|equal     |true     |6204 |
++----------+---------+-----+
+
+
+### M1 promo_code uniqueness, nulls/blanks per column
++----+--------------+----------------+----------------+--------------+---------------------+------------------+---------------------+-------------------+
+|rows|distinct_codes|empty_promo_code|empty_promo_name|empty_category|empty_hero_product_id|empty_discount_pct|empty_starts_at_local|empty_ends_at_local|
++----+--------------+----------------+----------------+--------------+---------------------+------------------+---------------------+-------------------+
+|74  |74            |0               |0               |0             |0                    |0                 |0                    |0                  |
++----+--------------+----------------+----------------+--------------+---------------------+------------------+---------------------+-------------------+
+
+
+### M2 unparseable values (raw string kept)
++----------+---------------+------------+---------------+-------------+
+|promo_code|hero_product_id|discount_pct|starts_at_local|ends_at_local|
++----------+---------------+------------+---------------+-------------+
++----------+---------------+------------+---------------+-------------+
+
+
+### M3 start/end validity and duration (hours)
++-------------------+-------------------+-------------------+-----+-----+
+|first_start        |last_end           |end_not_after_start|min_h|max_h|
++-------------------+-------------------+-------------------+-----+-----+
+|2024-10-07 20:00:00|2026-09-20 14:00:00|0                  |2.0  |24.0 |
++-------------------+-------------------+-------------------+-----+-----+
+
+
+### M4 promotion types: name prefix, duration, discount
++------------+------+-----+-----+-------+-------+---------+--------------------------------------------------------+
+|type        |promos|min_h|max_h|min_pct|max_pct|with_hero|categories                                              |
++------------+------+-----+-----+-------+-------+---------+--------------------------------------------------------+
+|Black Friday|2     |24.0 |24.0 |20     |20     |2        |[ALL]                                                   |
+|Flash sale  |72    |2.0  |2.0  |10     |40     |72       |[Groceries, Fashion, Phones and Accessories, Appliances]|
++------------+------+-----+-----+-------+-------+---------+--------------------------------------------------------+
+
+
+### M5 promotion categories not in the catalogue
++--------+------+------------------------+
+|category|promos|codes                   |
++--------+------+------------------------+
+|ALL     |2     |[BLACKFRI24, BLACKFRI25]|
++--------+------+------------------------+
+
+
+### M6 hero product exists? hero's catalogue category vs promo category
++------------+-------------+-----+
+|hero_missing|same_category|count|
++------------+-------------+-----+
+|false       |false        |2    |
+|false       |true         |72   |
++------------+-------------+-----+
+
+
+### M7 sample promotions (one per type)
++----------+-------------------+--------+---------------+------------+----------------+----------------+
+|promo_code|promo_name         |category|hero_product_id|discount_pct|starts_at_local |ends_at_local   |
++----------+-------------------+--------+---------------+------------+----------------+----------------+
+|BLACKFRI24|Black Friday       |ALL     |10043          |20          |2024-11-29 00:00|2024-11-30 00:00|
+|FS2410A   |Flash sale: Fashion|Fashion |10664          |25          |2024-10-07 20:00|2024-10-07 22:00|
++----------+-------------------+--------+---------------+------------+----------------+----------------+
+
+
+### M8 overlapping promotion pairs, by whether they can hit the same product
++----+-----+
+|kind|count|
++----+-----+
++----+-----+
+
+
+### M9 sample overlapping pairs that can hit the same product
++----------+--------+---------------+-------------+----------+--------+---------------+-------------+
+|promo_code|category|starts_at_local|ends_at_local|promo_code|category|starts_at_local|ends_at_local|
++----------+--------+---------------+-------------+----------+--------+---------------+-------------+
++----------+--------+---------------+-------------+----------+--------+---------------+-------------+
+
+
+### M10 order lines by promo_code presence and discount
++---------+----------+-----+
+|has_promo|disc      |count|
++---------+----------+-----+
+|false    |discount=0|95300|
+|true     |discount=0|251  |
+|true     |discount>0|6176 |
++---------+----------+-----+
+
+
+### M11 promo codes on orders that are not in the calendar
++----------+-----+
+|promo_code|count|
++----------+-----+
+|FREEGIFT  |223  |
++----------+-----+
+
+
+### M12 promo-coded lines: order_ts inside the promotion window? (window read as UTC = Accra local)
++---------+-----+
+|in_window|count|
++---------+-----+
+|true     |5485 |
+|false    |719  |
++---------+-----+
+
+
+### M13 lines outside window: hours before start (-) / after end (+), bucketed
++-----------+-----+
+|hour_offset|count|
++-----------+-----+
+|0          |719  |
++-----------+-----+
+
+
+### M14 promo-coded lines: product category matches promotion?
++--------------+-----+
+|match         |count|
++--------------+-----+
+|promo is ALL  |526  |
+|category match|5678 |
++--------------+-----+
+
+
+### M15 recorded discount vs unit_price*qty*pct (rounded to 0.01), by channel
++--------+--------------+-----+
+|channel |discount_check|count|
++--------+--------------+-----+
+|app     |matches pct   |2620 |
+|app     |zero discount |28   |
+|web     |matches pct   |2967 |
+|whatsapp|matches pct   |589  |
++--------+--------------+-----+
+
+
+### M16 sample promo-coded lines with zero discount
++----------+-------+-------+----------+---+--------+--------------+------------+-------------------+---------+
+|order_id  |line_no|channel|promo_code|pct|quantity|unit_price_ghs|discount_ghs|order_ts           |status   |
++----------+-------+-------+----------+---+--------+--------------+------------+-------------------+---------+
+|KK-1039373|1      |app    |FS2603A   |25 |1       |184.99        |0.00        |2026-03-17 19:03:53|delivered|
+|KK-1039386|1      |app    |FS2603A   |25 |1       |459.99        |0.00        |2026-03-17 19:07:02|delivered|
+|KK-1039386|2      |app    |FS2603A   |25 |1       |154.99        |0.00        |2026-03-17 19:07:02|delivered|
+|KK-1039424|1      |app    |FS2603A   |25 |1       |133.99        |0.00        |2026-03-17 19:15:56|cancelled|
+|KK-1039424|2      |app    |FS2603A   |25 |1       |133.99        |0.00        |2026-03-17 19:15:56|cancelled|
++----------+-------+-------+----------+---+--------+--------------+------------+-------------------+---------+
+only showing top 5 rows
+
+### M17 discount > 0 without promo_code (by channel)
++-------+-----+
+|channel|count|
++-------+-----+
++-------+-----+
+
+
+### M18 channels
++--------+-----+-----------+---------------+
+|channel |lines|promo_lines|promo_zero_disc|
++--------+-----+-----------+---------------+
+|app     |43897|2750       |130            |
+|web     |47669|3065       |98             |
+|whatsapp|10161|612        |23             |
++--------+-----+-----------+---------------+
+
+
+### M19 promo-coded zero-discount lines by month (does the pattern have a start date?)
++-------+-------+-----+
+|m      |channel|count|
++-------+-------+-----+
+|2026-03|app    |28   |
++-------+-------+-----+
+
+
+### C1 counts, keys and empties
++----+-------------+--------------+-------------+--------------------------+------------+---------------+
+|rows|distinct_keys|empty_order_id|empty_line_no|empty_correct_discount_ghs|empty_reason|empty_raised_on|
++----+-------------+--------------+-------------+--------------------------+------------+---------------+
+|35  |33           |0             |0            |0                         |0           |0              |
++----+-------------+--------------+-------------+--------------------------+------------+---------------+
+
+
+### C2 unparseable values
++--------+-------+--------------------+------+---------+
+|order_id|line_no|correct_discount_ghs|reason|raised_on|
++--------+-------+--------------------+------+---------+
++--------+-------+--------------------+------+---------+
+
+
+### C3 duplicate keys (and whether the duplicates conflict)
++----------+-------+---+-------+-------------------------------------------+
+|order_id  |line_no|n  |values |reasons                                    |
++----------+-------+---+-------+-------------------------------------------+
+|KK-1039424|2      |2  |[33.50]|[promo discount not recorded on app orders]|
+|KK-1039427|1      |2  |[61.00]|[promo discount not recorded on app orders]|
++----------+-------+---+-------+-------------------------------------------+
+
+
+### C4 reasons and raised_on
++-----------------------------------------+----------+----+------+------+
+|reason                                   |raised_on |rows|min   |max   |
++-----------------------------------------+----------+----+------+------+
+|promo discount not recorded on app orders|2026-09-18|30  |25.50 |230.00|
+|customer complaint refund                |2026-09-18|5   |100.00|372.00|
++-----------------------------------------+----------+----+------+------+
+
+
+### C5 order_id formats
++-------+---+-----+
+|pattern|len|count|
++-------+---+-----+
+|KK-9…  |10 |30   |
+|KK-9…  |11 |5    |
++-------+---+-----+
+
+
+### C5b order_id formats in orders
++-------+---+------+
+|pattern|len|count |
++-------+---+------+
+|KK-9…  |10 |101727|
++-------+---+------+
+
+
+### C6 match status
++------------+--------------+-----------------------------------------+-----+
+|line_matched|order_id_found|reason                                   |count|
++------------+--------------+-----------------------------------------+-----+
+|false       |false         |customer complaint refund                |5    |
+|true        |true          |promo discount not recorded on app orders|30   |
++------------+--------------+-----------------------------------------+-----+
+
+
+### C7 unmatched corrections in full
++-----------+-------+--------------------+-------------------------+-----------+
+|order_id   |line_no|correct_discount_ghs|reason                   |order_found|
++-----------+-------+--------------------+-------------------------+-----------+
+|KK-94277295|1      |100.00              |customer complaint refund|NULL       |
+|KK-97820888|1      |346.00              |customer complaint refund|NULL       |
+|KK-97696443|1      |372.00              |customer complaint refund|NULL       |
+|KK-92266425|1      |198.00              |customer complaint refund|NULL       |
+|KK-91950602|1      |120.00              |customer complaint refund|NULL       |
++-----------+-------+--------------------+-------------------------+-----------+
+
+
+### C8 unmatched ids after trimming/upper-casing
++-----------+-----------+-----------------------+
+|normalised |order_id   |found_after_normalising|
++-----------+-----------+-----------------------+
+|KK-94277295|KK-94277295|NULL                   |
+|KK-97820888|KK-97820888|NULL                   |
+|KK-97696443|KK-97696443|NULL                   |
+|KK-92266425|KK-92266425|NULL                   |
+|KK-91950602|KK-91950602|NULL                   |
++-----------+-----------+-----------------------+
+
+
+### C8b order_id numeric range in orders vs unmatched corrections
++---------------------+--------+--------+
+|src                  |min     |max     |
++---------------------+--------+--------+
+|orders               |1000000 |1057908 |
+|unmatched corrections|91950602|97820888|
++---------------------+--------+--------+
+
+
+### C9 matched corrections (all rows, duplicates included): corrected vs original discount vs line gross
++-----------------------------------------+----+---------+--------+--------+--------+-------------+----------------------------+-------------------+
+|reason                                   |rows|no_change|increase|decrease|negative|exceeds_gross|max_share_of_gross          |discount_change_ghs|
++-----------------------------------------+----+---------+--------+--------+--------+-------------+----------------------------+-------------------+
+|promo discount not recorded on app orders|30  |0        |30      |0       |0       |0            |0.25003049152335650689108428|2303.50            |
++-----------------------------------------+----+---------+--------+--------+--------+-------------+----------------------------+-------------------+
+
+
+### C10 matched corrections: sample with order context
++----------+----+-----------------------------------------+-------+----------+---------+--------+--------------+---------+------+--------------+
+|order_id  |line|reason                                   |channel|promo_code|status   |quantity|unit_price_ghs|orig_disc|corr  |share_of_gross|
++----------+----+-----------------------------------------+-------+----------+---------+--------+--------------+---------+------+--------------+
+|KK-1039340|1   |promo discount not recorded on app orders|app    |FS2603A   |returned |1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039373|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |184.99        |0.00     |46.25 |0.250         |
+|KK-1039386|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039386|2   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |154.99        |0.00     |38.75 |0.250         |
+|KK-1039404|1   |promo discount not recorded on app orders|app    |FS2603A   |returned |2       |133.99        |0.00     |67.00 |0.250         |
+|KK-1039405|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039410|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|2       |131.99        |0.00     |66.00 |0.250         |
+|KK-1039411|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039413|3   |promo discount not recorded on app orders|app    |FS2603A   |delivered|2       |459.99        |0.00     |230.00|0.250         |
+|KK-1039413|2   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039413|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039416|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|2       |133.99        |0.00     |67.00 |0.250         |
+|KK-1039417|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039422|3   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039422|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039422|5   |promo discount not recorded on app orders|app    |FS2603A   |delivered|2       |81.99         |0.00     |41.00 |0.250         |
+|KK-1039422|4   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039423|2   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039423|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039424|2   |promo discount not recorded on app orders|app    |FS2603A   |cancelled|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039424|1   |promo discount not recorded on app orders|app    |FS2603A   |cancelled|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039424|2   |promo discount not recorded on app orders|app    |FS2603A   |cancelled|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039426|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|2       |133.99        |0.00     |67.00 |0.250         |
+|KK-1039426|2   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |101.99        |0.00     |25.50 |0.250         |
+|KK-1039427|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |243.99        |0.00     |61.00 |0.250         |
+|KK-1039427|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |243.99        |0.00     |61.00 |0.250         |
+|KK-1039429|1   |promo discount not recorded on app orders|app    |FS2603A   |cancelled|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039429|2   |promo discount not recorded on app orders|app    |FS2603A   |cancelled|1       |133.99        |0.00     |33.50 |0.250         |
+|KK-1039430|1   |promo discount not recorded on app orders|app    |FS2603A   |cancelled|1       |459.99        |0.00     |115.00|0.250         |
+|KK-1039436|1   |promo discount not recorded on app orders|app    |FS2603A   |delivered|1       |133.99        |0.00     |33.50 |0.250         |
++----------+----+-----------------------------------------+-------+----------+---------+--------+--------------+---------+------+--------------+
+
+
+### C11 corrections whose line was cancelled or returned
++----------+----+-----------------------------------------+---------+---------+------+
+|order_id  |line|reason                                   |status   |orig_disc|corr  |
++----------+----+-----------------------------------------+---------+---------+------+
+|KK-1039424|2   |promo discount not recorded on app orders|cancelled|0.00     |33.50 |
+|KK-1039404|1   |promo discount not recorded on app orders|returned |0.00     |67.00 |
+|KK-1039340|1   |promo discount not recorded on app orders|returned |0.00     |115.00|
+|KK-1039430|1   |promo discount not recorded on app orders|cancelled|0.00     |115.00|
+|KK-1039429|1   |promo discount not recorded on app orders|cancelled|0.00     |115.00|
+|KK-1039429|2   |promo discount not recorded on app orders|cancelled|0.00     |33.50 |
+|KK-1039424|1   |promo discount not recorded on app orders|cancelled|0.00     |33.50 |
+|KK-1039424|2   |promo discount not recorded on app orders|cancelled|0.00     |33.50 |
++----------+----+-----------------------------------------+---------+---------+------+
+
+
+### C12 corrected lines that sit in the re-exported month (F-02)
++--------+-------+-------+
+|order_id|line_no|exports|
++--------+-------+-------+
++--------+-------+-------+
+
+
+### C13 promo-coded zero-discount lines: how many does Finance's list correct?
++-------+----------+---------------+-----+
+|channel|promo_code|in_finance_list|count|
++-------+----------+---------------+-----+
+|app    |FS2603A   |1              |28   |
++-------+----------+---------------+-----+
+
+
+### X1 order-line sanity
++------+-------+--------+------+----------+-------------+------------+---------------+-------------+-------------------+-----------------+-------------+-----------+
+|qty<=0|max_qty|price<=0|disc<0|disc>gross|null_order_id|null_line_no|null_product_id|null_quantity|null_unit_price_ghs|null_discount_ghs|null_order_ts|null_status|
++------+-------+--------+------+----------+-------------+------------+---------------+-------------+-------------------+-----------------+-------------+-----------+
+|0     |200    |223     |0     |0         |0            |0           |0              |0            |0                  |0                |0            |0          |
++------+-------+--------+------+----------+-------------+------------+---------------+-------------+-------------------+-----------------+-------------+-----------+
+
+
+### X2 dev-scale money by status (latest copy, before corrections)
++---------+-----+-----------+------------+-----------+
+|status   |lines|gross_ghs  |discount_ghs|net_ghs    |
++---------+-----+-----------+------------+-----------+
+|delivered|81919|93785645.99|2123434.28  |91662211.71|
+|pending  |11042|16114750.35|304470.67   |15810279.68|
+|cancelled|5557 |5534439.34 |96084.41    |5438354.93 |
+|returned |3209 |5125364.01 |51754.73    |5073609.28 |
++---------+-----+-----------+------------+-----------+
+
+X3 net GHS all statuses: naive (both Nov copies) 122772453.07 vs latest copy 117984455.60 -> overstatement 4787997.47
+
+### X4 purchase events vs order lines
++---------------+-----------+------------------+
+|purchase_events|no_order_id|distinct_order_ids|
++---------------+-----------+------------------+
+|101727         |0          |57909             |
++---------------+-----------+------------------+
+
+
+### X5 purchase-event order_ids found in orders
++---------------+-----+
+|found_in_orders|count|
++---------------+-----+
+|1              |57909|
++---------------+-----+
+
+
+### X6 orders with / without any purchase event, by channel
++--------+------------------+-----+
+|channel |has_purchase_event|count|
++--------+------------------+-----+
+|app     |1                 |25069|
+|web     |1                 |27081|
+|whatsapp|1                 |5759 |
++--------+------------------+-----+
+
+
+### X7 purchase-event price vs order unit price (same order + product; repeated products multiply pairs)
++------------+-----+
+|cmp         |count|
++------------+-----+
+|equal       |99322|
+|event lower |9594 |
+|event higher|1    |
++------------+-----+
+
+
+### X8 purchase events per order+product
++-----+-----+
+|count|pairs|
++-----+-----+
+|1    |95371|
+|2    |2808 |
+|3    |217  |
+|4    |21   |
+|5    |1    |
++-----+-----+
+
+
+### X9 order lines per order+product (same product on several lines?)
++-----+-----+
+|count|pairs|
++-----+-----+
+|1    |95371|
+|2    |2808 |
+|3    |217  |
+|4    |21   |
+|5    |1    |
++-----+-----+
+
+
+### Y1 zero-price order lines vs FREEGIFT lines
++----------+-----------+-----+--------------------+-------------------+-------------------+
+|price_le_0|is_freegift|lines|channels            |first              |last               |
++----------+-----------+-----+--------------------+-------------------+-------------------+
+|false     |NULL       |95300|[whatsapp, app, web]|2024-10-01 00:53:56|2026-09-30 23:55:32|
+|false     |false      |6204 |[whatsapp, app, web]|2024-10-07 20:00:51|2026-09-20 13:59:33|
+|true      |true       |223  |[whatsapp, app, web]|2024-10-07 21:48:00|2026-09-20 13:54:34|
++----------+-----------+-----+--------------------+-------------------+-------------------+
+
+
+### Y2 FREEGIFT lines: sample with the rest of the same order
++----------+-------+----------+--------+--------------+------------+----------+--------+---------+-------------------+
+|order_id  |line_no|product_id|quantity|unit_price_ghs|discount_ghs|promo_code|channel |status   |order_ts           |
++----------+-------+----------+--------+--------------+------------+----------+--------+---------+-------------------+
+|KK-1012532|1      |10860     |1       |172.99        |69.20       |FS2504B   |whatsapp|delivered|2025-04-11 22:02:05|
+|KK-1012532|2      |11135     |1       |0.00          |0.00        |FREEGIFT  |whatsapp|delivered|2025-04-11 22:02:05|
+|KK-1028775|1      |10515     |2       |838.99        |167.80      |FS2511C   |web     |delivered|2025-11-21 12:49:08|
+|KK-1028775|2      |11086     |1       |0.00          |0.00        |FREEGIFT  |web     |delivered|2025-11-21 12:49:08|
++----------+-------+----------+--------+--------------+------------+----------+--------+---------+-------------------+
+
+
+### Y3 flash-sale lines: hero product or any product in the category?
++-------+-----+--------+
+|is_hero|lines|products|
++-------+-----+--------+
+|true   |2637 |48      |
+|false  |3041 |592     |
++-------+-----+--------+
+
+
+### Y4 lines outside window: minutes after end (bucket of 5), by channel
++-------+-------------+-----+
+|channel|min_after_end|count|
++-------+-------------+-----+
+|app    |0            |47   |
+|app    |5            |65   |
+|app    |10           |62   |
+|app    |15           |62   |
+|app    |20           |42   |
+|app    |25           |43   |
+|app    |30           |60   |
+|app    |35           |69   |
+|app    |40           |81   |
+|app    |45           |70   |
+|app    |50           |57   |
+|app    |55           |61   |
++-------+-------------+-----+
+
+
+### Y5 lines outside window: discount applied? which promotions?
++--------+-----+------+
+|disc    |lines|promos|
++--------+-----+------+
+|full pct|701  |42    |
+|zero    |18   |1     |
++--------+-----+------+
+
+
+### Y6 timezone test: in-window count if order_ts were shifted by N hours (of all promo-coded lines)
++---------+---------+---------+---------+---------+
+|shift_-2h|shift_-1h|shift_+0h|shift_+1h|shift_+2h|
++---------+---------+---------+---------+---------+
+|1211     |3976     |5485     |2709     |467      |
++---------+---------+---------+---------+---------+
+
+
+### Y7 lines inside an eligible promo window and category: do they carry the code?
++-----------------+--------+-----+
+|code             |channel |count|
++-----------------+--------+-----+
+|carries this code|app     |1929 |
+|carries this code|web     |2967 |
+|carries this code|whatsapp|589  |
+|no code          |app     |374  |
+|no code          |web     |500  |
+|no code          |whatsapp|120  |
+|other code       |app     |30   |
+|other code       |web     |29   |
+|other code       |whatsapp|8    |
++-----------------+--------+-----+
+
+
+### Y8 purchase events priced below the order unit price: promo-coded? ratio
++----------+-----+-----------------+-----------------+-----------------+
+|promo_line|pairs|median_ratio     |min_ratio        |max_ratio        |
++----------+-----+-----------------+-----------------+-----------------+
+|true      |13076|0.799971010291347|0.000000000000000|0.900000000000000|
+|false     |2276 |0.799983191864863|0.599809433063364|0.900000000000000|
++----------+-----+-----------------+-----------------+-----------------+
+
+
+### Y9 correction effect with duplicates removed
++---------------------+--------------+------------------+
+|cancelled_or_returned|distinct_lines|extra_discount_ghs|
++---------------------+--------------+------------------+
+|false                |21            |1696.50           |
+|true                 |7             |512.50            |
++---------------------+--------------+------------------+
+
+
+### Y10 FS2603A: all promo-coded lines by channel and discount
++--------+----------+-----+
+|channel |discounted|count|
++--------+----------+-----+
+|app     |false     |28   |
+|web     |true      |29   |
+|whatsapp|true      |5    |
++--------+----------+-----+
+
+
+### Y11 promo-coded lines by minutes since window start (30-min buckets), by channel: is the app clock shifted?
++--------+--------------+-----+
+|channel |min_from_start|count|
++--------+--------------+-----+
+|app     |0             |296  |
+|app     |30            |250  |
+|app     |60            |586  |
+|app     |90            |562  |
+|app     |120           |319  |
+|app     |150           |396  |
+|web     |0             |699  |
+|web     |30            |675  |
+|web     |60            |630  |
+|web     |90            |724  |
+|whatsapp|0             |150  |
+|whatsapp|30            |145  |
+|whatsapp|60            |123  |
+|whatsapp|90            |123  |
++--------+--------------+-----+
+
+
+### Y12 hour-of-day share of ALL order lines by channel (app vs web clock)
++---+----+----+--------+
+|h  |app |web |whatsapp|
++---+----+----+--------+
+|0  |1025|685 |109     |
+|1  |509 |409 |95      |
+|2  |355 |238 |63      |
+|3  |225 |164 |51      |
+|4  |190 |207 |46      |
+|5  |228 |305 |87      |
+|6  |416 |577 |143     |
+|7  |844 |1261|237     |
+|8  |1389|1676|320     |
+|9  |1748|2079|388     |
+|10 |2268|2554|622     |
+|11 |2438|2905|613     |
+|12 |2801|3172|667     |
+|13 |2802|3124|604     |
+|14 |2555|2615|535     |
+|15 |2069|2296|543     |
+|16 |2130|2470|480     |
+|17 |2391|2581|621     |
+|18 |2538|3183|725     |
+|19 |3127|3773|766     |
+|20 |3496|3781|826     |
+|21 |3518|3772|791     |
+|22 |2943|2580|559     |
+|23 |1892|1262|270     |
++---+----+----+--------+
+
+
+### Y13 the 18 zero-discount FS2603A app lines outside the window: are they in Finance's list?
++-----+---------------+-------------------+-------------------+
+|lines|in_finance_list|min(order_ts)      |max(order_ts)      |
++-----+---------------+-------------------+-------------------+
+|18   |18             |2026-03-17 20:02:33|2026-03-17 20:50:45|
++-----+---------------+-------------------+-------------------+
+
+
+### Y14 by month and channel: promo lines after window end, and share of all lines at 22:00-00:59 (shift signal)
++-------+----+----+-------------------+
+|m      |app |web |app_lines_after_end|
++-------+----+----+-------------------+
+|2024-10|7.7 |9.2 |NULL               |
+|2024-11|9.1 |9.2 |NULL               |
+|2024-12|9.9 |9.4 |NULL               |
+|2025-01|7.7 |8.0 |NULL               |
+|2025-02|11.4|13.0|NULL               |
+|2025-03|14.1|10.3|34                 |
+|2025-04|19.1|14.6|43                 |
+|2025-05|15.9|9.9 |23                 |
+|2025-06|16.7|9.9 |56                 |
+|2025-07|18.9|9.5 |57                 |
+|2025-08|14.9|10.1|57                 |
+|2025-09|16.5|8.9 |32                 |
+|2025-10|14.8|8.5 |54                 |
+|2025-11|14.0|7.4 |39                 |
+|2025-12|15.8|9.1 |92                 |
+|2026-01|17.5|10.9|52                 |
+|2026-02|14.6|6.9 |46                 |
+|2026-03|15.5|7.6 |69                 |
+|2026-04|19.8|10.1|65                 |
+|2026-05|10.1|10.3|NULL               |
+|2026-06|7.5 |8.4 |NULL               |
+|2026-07|9.9 |9.5 |NULL               |
+|2026-08|9.2 |7.4 |NULL               |
+|2026-09|10.0|11.3|NULL               |
++-------+----+----+-------------------+
+
+
+### Y15 order_ts minus clickstream purchase event time (minutes), by month and channel: median and share near +60
++-------+------------+---------+
+|m      |app         |web      |
++-------+------------+---------+
+|2024-10|1.0 / 0.0   |1.0 / 0.0|
+|2024-11|1.0 / 0.0   |1.0 / 0.0|
+|2024-12|1.0 / 0.0   |1.0 / 0.0|
+|2025-01|1.0 / 0.0   |1.0 / 0.0|
+|2025-02|1.0 / 0.0   |1.0 / 0.0|
+|2025-03|61.0 / 100.0|1.0 / 0.0|
+|2025-04|61.0 / 100.0|1.0 / 0.0|
+|2025-05|61.0 / 100.0|1.0 / 0.0|
+|2025-06|61.0 / 100.0|1.0 / 0.0|
+|2025-07|61.0 / 100.0|1.0 / 0.0|
+|2025-08|61.0 / 100.0|1.0 / 0.0|
+|2025-09|61.0 / 100.0|1.0 / 0.0|
+|2025-10|61.0 / 100.0|1.0 / 0.0|
+|2025-11|61.0 / 100.0|1.0 / 0.0|
+|2025-12|61.0 / 100.0|1.0 / 0.0|
+|2026-01|61.0 / 100.0|1.0 / 0.0|
+|2026-02|61.0 / 100.0|1.0 / 0.0|
+|2026-03|61.0 / 100.0|1.0 / 0.0|
+|2026-04|61.0 / 100.0|1.0 / 0.0|
+|2026-05|1.0 / 0.0   |1.0 / 0.0|
+|2026-06|1.0 / 0.0   |1.0 / 0.0|
+|2026-07|1.0 / 0.0   |1.0 / 0.0|
+|2026-08|1.0 / 0.0   |1.0 / 0.0|
+|2026-09|1.0 / 0.0   |1.0 / 0.0|
++-------+------------+---------+
+
+
+### Y16 first and last app order with a ~+60 min gap
++-------------------+-------------------+------+
+|min(order_ts)      |max(order_ts)      |orders|
++-------------------+-------------------+------+
+|2025-03-01 07:07:24|2026-04-30 23:38:59|14524 |
++-------------------+-------------------+------+
+
+
+### Y17 gap distribution for app orders inside vs outside that period
++----------------+----+-----+
+|period          |gap |count|
++----------------+----+-----+
+|2025-03..2026-04|~+60|14524|
+|other months    |~0  |10545|
++----------------+----+-----+
+
