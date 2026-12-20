@@ -58,6 +58,10 @@ Statements that were later found wrong have been replaced by the correction, tag
 **2026-12-14: Report sessions read a published run pinned by snapshot ID. ACCEPTED by the decision owner, with conditions.**
 
 - **Not built.** The pipeline has no publication-pointer table and no pinned report views; only the probes in `evidence/` test the idea. So today anyone querying `lake.kk` can see tables from different runs after a run fails part-way.
+- **[Updated 2026-12-20] Built in part.** `kk.spark.pin_published_run` gives a report session views at the exact snapshot
+  IDs of the last successful run, using the run log (`pipeline_runs`, one commit per successful run) as the pointer.
+  Conditions 1, 3 (that each snapshot exists), 4 and 6 are met. **Not built:** run tags (conditions 2 and 5), so
+  maintenance can expire an old published version; the helper then stops with an error. `evidence/task96_output.txt` §34.
 
 - **Context:** tables are published one at a time, and our hadoop catalog has **no multi-table atomic commit** (probe `evidence/probe_iceberg_output.txt` test 5). The preferred direction (not yet accepted as a whole) is *version-aware reporting*:
   - runs write on branches;

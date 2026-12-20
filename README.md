@@ -111,9 +111,9 @@ start and its checksum is verified.
 docker compose exec spark spark-submit /home/jovyan/work/tests/test_pipeline.py -v
 ```
 
-One group needs no Spark: month boundaries, raw values and columns, how a dead run is classified, and the dataset
-guard. The other runs the pipeline's own transforms on a few hand-made raw rows (duplicates, the app clock correction,
-latest-copy-wins, Finance's corrections, promotion baseline and lift) in a temporary catalog, so the curated tables are
+One group needs no Spark: month boundaries, raw values and columns, how a dead run is classified or flagged, and the
+dataset guard. The other runs the pipeline's own transforms on a few hand-made raw rows (duplicates, the app clock correction,
+latest-copy-wins, Finance's corrections, promotion baseline and lift, pinned report reads) in a temporary catalog, so the curated tables are
 never touched. It takes about a minute.
 
 Python is formatted in the style of `ruff format --line-length 120`; Ruff is not part of the pinned image.

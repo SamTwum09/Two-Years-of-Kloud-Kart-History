@@ -44,8 +44,21 @@ By the raw-file check (`jobs/check_raw_schemas.py`), before anything is read by 
 
 - Runbook §6 updated: the new-file cases are marked verified at development scale.
 
+## Follow-up rehearsal: accepting a legitimate change (2026-12-20)
+
+On a temporary copy of the development data and of the code (`evidence/task96_output.txt` §36): a new orders export with
+`city` renamed `delivery_city` and ten lines.
+
+1. Unchanged code: refused (exit 10), naming both columns.
+2. New format declared, file not in the list: still refused.
+3. File added to the list: the gate passed.
+4. Full rebuild into `lake.probe`: succeeded; 101,737 order lines (101,727 before, plus 10), cities carried over,
+   reconciliation balanced.
+
+What it showed: declaring the format is not enough for orders. `pipeline.py` must also recognise it, read it and map the
+column; the runbook now says so. The temporary code was not kept.
+
 ## Still open
 
 - Not rehearsed: the same cases through the real pipeline command on the full history.
-- Not rehearsed: accepting a legitimate change (new format, test in `lake.probe`, add to the file list, re-run).
 - The unit-change blind spot above is not fixed.

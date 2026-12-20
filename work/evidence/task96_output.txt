@@ -1096,3 +1096,112 @@ RESULT FS2603A delivered discount 306,360 -> 613,486, rise 307,126; extra 2,184,
   lock taken, job self-check PASS, setup refused (tables exist, exit 2); while the lock was held: BUSY, exit 75.
   make_triple_volume.py: output path from kk.config, generator given as an argument, its SHA-256 checked. Run: stops
   because scale3 exists; a changed copy of the generator is refused.
+
+==== 34. Reading one consistent version (2026-12-20)
+  kk.spark.pin_published_run: views at the snapshot ids of the last successful run, from pipeline_runs. On lake.kk
+  (read only): pinned run r20261220T072145Z-665787; order_lines, events, products, promotions, promotion_performance and
+  rejected_rows counts equal the current tables. Tests: a later unpublished write is not seen; a missing snapshot stops it.
+
+==== 35. Lift test, stale-run flag, moved-sales script (2026-12-20)
+  Tests: 26, OK (new: no lift with 3 ordinary days; --status flags only the dead run; two for pinned reads).
+  launch.py --status on this machine listed r20261220T040718Z-9c6d38 as STALE (no live process).
+  experiments/moved_sales.py: its 14 result rows are identical to §31, and its 40 % lines to §28 (8 of 13, 38 % -> 13 %
+  without the largest two; kept 61 % -> 19 %).
+
+==== 36. Rehearsal: accepting a legitimate format change (2026-12-20)
+  Temporary copy of dev data and code under /tmp in the container; project files untouched. A first attempt built its
+  test file with an extra export_date column and was correctly refused.
+  CHECK step 1, before any change: exit 10; manifest: 9,226 listed, 9,227 found, extra ['orders/export_date=2026-11-02/part-00000.parquet'], missing [] | FAIL orders/export_date=2026-11-02/part-00000.parquet: does not match any known format; closest is orders_v2: missing column(s) ['city']; unexpected column(s) ['delivery_city'] | RESULT FAIL
+  CHECK step 2, format declared, file not yet listed: exit 10; orders_v3            files      1 rows          10 | export_date 2026-11-02 .. 2026-11-02 | manifest: 9,226 listed, 9,227 found, extra ['orders/export_date=2026-11-02/part-00000.parquet'], missing [] | RESULT FAIL
+  CHECK manifest line shape: 2 fields ./clickstream/ingest_date=2025-07-14/mb-
+  CHECK step 3, file listed: exit 0; orders_v3            files      1 rows          10 | export_date 2026-11-02 .. 2026-11-02 | RESULT PASS
+  CHECK step 4 rebuild: exit 0; [launch] RELEASED run=r20261220T124822Z-ce3442: succeeded; exit 0
+  CHECK step 5: order lines 101737 | new lines 10 | cities match True | reconciliation rows 31 unbalanced 0
+
+  The script, as executed:
+
+    """Rehearsal: accept a legitimate change (orders column city renamed delivery_city). Everything under /tmp/reh."""
+    import datetime as dt, glob, hashlib, os, shutil, subprocess, sys
+    import pyarrow as pa, pyarrow.compute as pc, pyarrow.parquet as pq
+    
+    R, W = "/tmp/reh", "/home/jovyan/work"
+    env = dict(os.environ, KK_DATA_ROOT=f"{R}/data", PYTHONDONTWRITEBYTECODE="1")
+    shutil.rmtree(R, ignore_errors=True)
+    shutil.copytree(f"{W}/jobs", f"{R}/jobs")
+    shutil.copytree("/home/jovyan/data/dev", f"{R}/data/dev")
+    shutil.copy(f"{W}/evidence/raw_dev_sha256.txt", f"{R}/manifest.txt")
+    
+    def edit(path, old, new):
+        text = open(path).read()
+        assert text.count(old) == 1, (path, old, text.count(old))
+        open(path, "w").write(text.replace(old, new))
+    
+    edit(f"{R}/jobs/kk/config.py", '"dev": EVIDENCE_DIR / "raw_dev_sha256.txt",', f'"dev": Path("{R}/manifest.txt"),')
+    
+    # 1. A new export with a renamed column: ten delivered web lines, given new order ids.
+    source = pq.ParquetFile(sorted(glob.glob(f"{R}/data/dev/orders/export_date=2026-10-02/*.parquet"))[0]).read()
+    keep = pc.and_(pc.equal(source["status"], "delivered"), pc.equal(source["channel"], "web"))
+    rows = source.filter(keep).slice(0, 10)
+    def put(table, name, values):
+        i = table.schema.get_field_index(name)
+        return table.set_column(i, table.schema.field(i), values)
+    rows = put(rows, "order_id", pa.array([f"{v}R" for v in rows["order_id"].to_pylist()], rows.schema.field("order_id").type))
+    rows = put(rows, "exported_at", pa.array([dt.datetime(2026, 11, 2, 2)] * rows.num_rows, rows.schema.field("exported_at").type))
+    cities = rows["city"].to_pylist()
+    rows = rows.rename_columns(["delivery_city" if n == "city" else n for n in rows.column_names])
+    new_rel = "orders/export_date=2026-11-02/part-00000.parquet"
+    os.makedirs(os.path.dirname(f"{R}/data/dev/{new_rel}"))
+    pq.write_table(rows, f"{R}/data/dev/{new_rel}")
+    
+    def gate(label):
+        p = subprocess.run([sys.executable, f"{R}/jobs/check_raw_schemas.py", "--dataset", "dev", "--manifest", f"{R}/manifest.txt"],
+                           env=env, capture_output=True, text=True)
+        hit = [l.strip() for l in p.stdout.splitlines() if "delivery_city" in l or "2026-11-02" in l or l.startswith("RESULT")]
+        print(f"CHECK {label}: exit {p.returncode}; " + " | ".join(hit[:3])[:330], flush=True)
+    
+    gate("step 1, before any change")
+    
+    # 2. Declare the new format and map the renamed column (temporary copy of the code only).
+    schemas = open(f"{R}/jobs/kk/schemas.py").read()
+    start = schemas.index('    Variant(\n        name="orders_v2",')
+    end = schemas.index("    Variant(\n", start + 10)
+    v3 = schemas[start:end].replace('name="orders_v2"', 'name="orders_v3"').replace('("city", "string")', '("delivery_city", "string")')
+    assert v3.count("delivery_city") == 1
+    open(f"{R}/jobs/kk/schemas.py", "w").write(schemas[:end] + v3 + schemas[end:])
+    P = f"{R}/jobs/pipeline.py"
+    edit(P, 'out.append((ed, "orders_v1" if ftype == "int64" else "orders_v2", os.path.join(root, rel)))',
+         'new = "delivery_city" in pq.read_schema(os.path.join(root, rel)).names\n'
+         '            out.append((ed, "orders_v1" if ftype == "int64" else "orders_v3" if new else "orders_v2", os.path.join(root, rel)))')
+    edit(P, 'for name in ("orders_v1", "orders_v2"):\n        paths', 'for name in ("orders_v1", "orders_v2", "orders_v3"):\n        paths')
+    edit(P, '            "channel",\n            "city",\n            "status",\n            F.col("order_ts")',
+         '            "channel",\n            F.col("delivery_city").alias("city") if name == "orders_v3" else "city",\n'
+         '            "status",\n            F.col("order_ts")')
+    gate("step 2, format declared, file not yet listed")
+    
+    # 3. Record the new file in the manifest.
+    line = open(f"{R}/manifest.txt").readline().split()
+    digest = hashlib.sha256(open(f"{R}/data/dev/{new_rel}", "rb").read()).hexdigest()
+    with open(f"{R}/manifest.txt", "a") as out:
+        out.write(f"{digest}  ./{new_rel}\n")
+    print("CHECK manifest line shape:", len(line), "fields", line[1][:40], flush=True)
+    gate("step 3, file listed")
+    
+    # 4. Re-run: full rebuild of the copy into the test namespace, through the launcher.
+    p = subprocess.run([sys.executable, f"{R}/jobs/launch.py", P, "--stage", "all", "--dataset", "dev", "--namespace", "probe"],
+                       env=env, capture_output=True, text=True)
+    tail = [l for l in p.stdout.splitlines() if "STOP" in l or "RELEASED" in l or "Error" in l]
+    print(f"CHECK step 4 rebuild: exit {p.returncode}; " + " | ".join(tail[-2:])[:330], flush=True)
+    
+    # 5. Verify.
+    open(f"{R}/verify.py", "w").write(f'''
+    from pyspark.sql import SparkSession
+    s = SparkSession.builder.config("spark.eventLog.enabled", "false").getOrCreate()
+    run = s.sql("SELECT run_id FROM lake.probe.pipeline_runs WHERE event='succeeded' ORDER BY event_at DESC LIMIT 1").collect()[0][0]
+    new = s.sql("SELECT order_id, city FROM lake.probe.order_lines WHERE order_id LIKE '%R' ORDER BY order_id, line_no").collect()
+    n = s.sql("SELECT count(*) FROM lake.probe.order_lines").collect()[0][0]
+    bad = s.sql(f"SELECT count(*) e, count_if(NOT balanced) b FROM lake.probe.reconciliation_log WHERE run_id='{{run}}'").collect()[0]
+    print("CHECK step 5: order lines", n, "| new lines", len(new), "| cities match", sorted(r.city for r in new) == sorted({cities!r}),
+          "| reconciliation rows", bad.e, "unbalanced", bad.b)
+    ''')
+    v = subprocess.run(["/usr/local/spark/bin/spark-submit", f"{R}/verify.py"], env=env, capture_output=True, text=True)
+    print("\n".join(l for l in v.stdout.splitlines() if l.startswith("CHECK")) or v.stderr[-600:])

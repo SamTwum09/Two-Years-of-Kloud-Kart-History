@@ -51,6 +51,9 @@ The failure was caused on purpose, so detection was not tested. **There is no al
 
 ## Actions taken
 
+- 2026-12-20: `launch.py --status` now prints a `STALE` line for a run marked `running` with no live process. A run that
+  is interrupted by a signal already gets its end record from the launcher; only a killed container leaves none.
+
 - Runbook updated: §0 (start the container), §1b (record left `running`), §1c (`abandoned`), §2 (mixed tables; this rehearsal), §5 (leftover files).
 
 ## Still open

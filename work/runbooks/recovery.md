@@ -272,6 +272,18 @@ Evidence:
 
 Use this first. Often it answers the auditor or the analyst without touching the tables.
 
+**4a-bis. Read every table as of the last successful run**, so a half-finished run can't be mixed into a report:
+
+```python
+import sys; sys.path.insert(0, "/home/jovyan/work/jobs")
+from kk.spark import get_spark, pin_published_run
+spark = get_spark("report")
+pin_published_run(spark)  # views pinned_<table>; returns the run id
+spark.sql("SELECT count(*) FROM pinned_order_lines").show()
+```
+
+It stops with an error if maintenance has expired a version it needs (`task96_output.txt` §34).
+
 **4b. Point a table back to an earlier version. (VERIFIED on `lake.kk.events`, 2026-12-16, `task93_output.txt`, Step D correction)** Iceberg's procedure moves the table's current pointer. It deletes nothing, and the newer versions stay readable, so the move itself can be undone the same way:
 ```sql
 CALL lake.system.rollback_to_snapshot(table => 'kk.events', snapshot_id => <snapshot_id>)    -- an earlier version of the same line
@@ -302,7 +314,7 @@ The tag's `snapshot_id` comes from `SELECT name, snapshot_id FROM lake.kk.events
 |---|---|---|
 | A `started` row with no end row | Nothing to do. The next pipeline run back-fills `failed` or `stopped` from the launcher record | **VERIFIED** (`task56_output.txt`, `task92_output.txt`) |
 | Unreferenced data files from a killed write | Invisible to readers. Dry run first: `launch.py maintain.py` (it lists the orphan files per table). Then `launch.py maintain.py --apply --orphan-days 1`: removes files no version references, older than 1 day (Iceberg's minimum: younger files may belong to a write in progress). The same run compacts small files and expires snapshots older than 7 days, never tagged ones | **VERIFIED (test copy)** (`task93_output.txt`, Step D: a planted orphan removed; data, tags and current files checked unchanged). Maintenance has since been applied to `lake.kk` (Step D; K2 and K3 on 2026-12-16, each with RESULT PASS). The orphan removal of a planted file was tested only on `lake.probe`. **On the day of the failure the dry run lists nothing,** because the files are younger than 1 day: the rehearsal left 186 files (466 MB) and the dry run showed 0 (`task96_output.txt` §17). Run it again the next day |
-| A launcher record left `running` by a dead container | Leave it. It is history, `--status` shows FREE, and the next pipeline run records the run as `abandoned` | **VERIFIED (test copy)** (`task96_output.txt` §17) |
+| A launcher record left `running` by a dead container | Leave it. It is history, `--status` shows FREE and lists it on a `STALE` line, and the next pipeline run records the run as `abandoned` | **VERIFIED (test copy)** (`task96_output.txt` §17) |
 | A `pre_corrections_<run_id>` tag from the failed run | Keep it: it marks a real earlier state | Rule |
 | Test tables in `lake.probe` | Drop only through the launcher with a drop job, never in `lake.kk` | **VERIFIED** (`task93_output.txt`) |
 
@@ -326,11 +338,12 @@ How to find unreferenced files, read-only: compare the files under `/home/jovyan
 1. Read the gate lines in `<run_id>.log`: the file, the closest known format, the missing and unexpected columns.
 2. **Nothing was written.** Confirm that `--status` is FREE and that no table has a new snapshot.
 3. Decide with the data owner whether the change is legitimate (for example a renamed column carrying the same values) or an error in the export.
-4. **If legitimate (proposed, not yet tested):**
-   - add the new format to `kk/schemas.py`, with an explicit mapping to the curated column;
-   - test it in `lake.probe`;
-   - record the new file in the manifest;
-   - then re-run.
+4. **If legitimate (rehearsed on development data with a renamed orders column, `task96_output.txt` §36):**
+   - add the new format to `kk/schemas.py`;
+   - for orders, also teach `jobs/pipeline.py` to recognise it (`order_files`), read it (the list of formats in
+     `build_orders`) and map the renamed column;
+   - add the file's line to the manifest (`<sha256>  ./<path>`); the gate keeps refusing the file until both are done;
+   - rebuild into `lake.probe` first and check the counts, then re-run for `lake.kk`.
 
    Never relax the gate to let the run through.
 5. **If an error:** leave the file out and ask for a corrected export. The raw folder is evidence: don't modify, move or delete the generator's files.
