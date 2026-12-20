@@ -62,6 +62,9 @@ Statements that were later found wrong have been replaced by the correction, tag
   IDs of the last successful run, using the run log (`pipeline_runs`, one commit per successful run) as the pointer.
   Conditions 1, 3 (that each snapshot exists), 4 and 6 are met. **Not built:** run tags (conditions 2 and 5), so
   maintenance can expire an old published version; the helper then stops with an error. `evidence/task96_output.txt` §34.
+  **Also not covered (from reading the code, not tested):** a month run made after a failed full rebuild, instead of
+  repeating it, writes on top of the part-written tables, so the published versions can hold some of its rows. After a
+  failed full rebuild, repeat the full rebuild.
 
 - **Context:** tables are published one at a time, and our hadoop catalog has **no multi-table atomic commit** (probe `evidence/probe_iceberg_output.txt` test 5). The preferred direction (not yet accepted as a whole) is *version-aware reporting*:
   - runs write on branches;

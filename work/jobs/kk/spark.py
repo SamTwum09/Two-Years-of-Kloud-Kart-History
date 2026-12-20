@@ -291,8 +291,9 @@ def published_versions(succeeded_runs):
     """(run_id, {table: snapshot_id}) from successful runs' (run_id, stage, mode, snapshot_ids) in time order.
 
     A full rebuild of every stage sets every table; a later month or single-stage run replaces only the tables it wrote.
-    Runs that did not succeed are not listed, so their part-written tables are never chosen. (None, {}) if there has
-    been no successful full rebuild.
+    Runs that did not succeed are not listed, so the versions they wrote are not chosen directly. One limit: a month
+    run made after a failed full rebuild, instead of repeating it, writes on top of the part-written tables, so its
+    versions can hold some of the failed run's rows. (None, {}) if there has been no successful full rebuild.
     """
     run_id, versions = None, {}
     for this_run, stage, mode, snapshot_ids in succeeded_runs:

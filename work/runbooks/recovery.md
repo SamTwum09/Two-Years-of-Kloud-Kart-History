@@ -272,7 +272,9 @@ Evidence:
 
 Use this first. Often it answers the auditor or the analyst without touching the tables.
 
-**4a-bis. Read every table as of the last successful run**, so a half-finished run can't be mixed into a report:
+**4a-bis. Read every table as of the last successful run**, so a report doesn't pick up a run that is half-finished.
+After a failed **full** rebuild, repeat the full rebuild (§2a): a month run instead would build on the half-written
+tables, and the reader would then include them (from reading the code, not tested).
 
 ```python
 import sys; sys.path.insert(0, "/home/jovyan/work/jobs")
