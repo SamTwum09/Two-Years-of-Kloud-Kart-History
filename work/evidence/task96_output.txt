@@ -1,3 +1,6 @@
+NOTE (added 2026-12-20): saved output, kept as printed below. Scripts it names under evidence/ or notebooks/ are
+now in work/experiments/.
+
 Sloppiness-review code fixes and their re-test, 2026-12-16; clean-machine timing run and full-history check, section 10; corrections before/after by time travel, section 11. Evidence for runbooks/recovery.md (sections 4 and 5),
 ADR-002 and ADR-003. Four defects found in a read-only review of the code were fixed with the decision owner's approval, then
 re-tested on the development copy (--dataset dev) in lake.probe only. lake.kk was not written. Every run went through the launcher.
@@ -1087,3 +1090,9 @@ RESULT FS2603A delivered discount 306,360 -> 613,486, rise 307,126; extra 2,184,
   Then: full rebuild of dev into lake.probe (r20261220T120201Z-4149e0) exit 0; month 2025-12 of dev
   (r20261220T120820Z-48471a) exit 0; month 2025-12 of history (r20261220T121120Z-c90162) refused, exit 11.
   lake.kk: datasets_in = ['history'] (read only). Tests: 22, OK.
+
+==== 33. Code-review corrections: probe scripts, triple-volume script, saved-output notes, README (2026-12-20)
+  W4 probe launcher: argparse, closed file, signal parameter names, lock path from kk.config (job script too). Run:
+  lock taken, job self-check PASS, setup refused (tables exist, exit 2); while the lock was held: BUSY, exit 75.
+  make_triple_volume.py: output path from kk.config, generator given as an argument, its SHA-256 checked. Run: stops
+  because scale3 exists; a changed copy of the generator is refused.

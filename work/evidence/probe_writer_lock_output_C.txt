@@ -1,3 +1,6 @@
+NOTE (added 2026-12-20): saved output, kept as printed below. Scripts it names under evidence/ or notebooks/ are
+now in work/experiments/.
+
 
 ====================================================================================================
 C1 second writer cannot acquire while the first owns the lock

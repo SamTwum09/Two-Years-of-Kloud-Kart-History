@@ -8,4 +8,4 @@ Raw-schema gate | root /home/jovyan/data/dev | files found 9226 | classified 922
   corrections          files      1 rows          35
   manifest: 9,226 listed, 9,226 found, extra [], missing []
 RESULT PASS
-exit code 0; elapsed 150e-1 s
+exit code 0; elapsed 15.0 s  [2026-12-20: was written as 150e-1, the same value]

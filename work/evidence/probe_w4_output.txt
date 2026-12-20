@@ -1,3 +1,6 @@
+NOTE (added 2026-12-20): saved output, kept as printed below. Scripts it names under evidence/ or notebooks/ are
+now in work/experiments/. The two w4 scripts were tidied that day, after this output was made.
+
 lock path /home/jovyan/lake/locks/kk_writer.lock inode 293145; jupyter-lab pid 7 pgid 7; lock free at start: True
 
 ====================================================================================================

@@ -32,11 +32,12 @@ The supplied course files sit at the top level, unchanged; the work is in `work/
 
 You need Docker Desktop (or Docker Engine with Compose v2), about 8 GB of free RAM and at least 12 GB of free disk for
 the image and the history; the curated tables need more (about 30 GB was in use after many test runs).
-From Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first, so container paths are passed through unchanged.
+The commands below are for a bash shell (Git Bash on Windows).
 
 **1. Start the environment**
 
 ```bash
+export MSYS_NO_PATHCONV=1      # Git Bash on Windows: keeps container paths unchanged (harmless elsewhere)
 cp .env.example .env            # set your own JUPYTER_TOKEN; .env is never committed
 docker compose up -d            # the first start downloads the image and the Iceberg jar
 docker compose ps               # spark should be running
@@ -135,8 +136,8 @@ Python is formatted in the style of `ruff format --line-length 120`; Ruff is not
   `work/runbooks/recovery.md`.
 - **`work/evidence/`** holds saved output. `taskNN_output.txt` is numbered in the order the work was done (5x
   foundations, 6x corrections, 7x promotions, 8x single-month runs, 9x full history and performance; `task96` is the
-  latest, divided into numbered sections). Saved output is kept exactly as printed, so some of it names scripts at their
-  earlier paths (`evidence/` or `notebooks/`); those scripts are now in `work/experiments/`.
+  latest, divided into numbered sections). Saved output is kept as printed, so some of it names scripts at their earlier
+  paths (`evidence/` or `notebooks/`); those files now say so in their first lines.
 - **Labels** such as "Step C", "T2", "K1" or "V8" name a step or test case; the file cited beside them defines it.
 
 ## Results in brief

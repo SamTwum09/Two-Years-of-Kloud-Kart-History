@@ -1,2 +1,5 @@
+NOTE (added 2026-12-20): saved output, kept as printed below. Scripts it names under evidence/ or notebooks/ are
+now in work/experiments/.
+
   $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py teardown   (log 01_teardown.log)
     [teardown pid=51221 t=1797244051.102] namespaces now []

@@ -1,3 +1,6 @@
+NOTE (added 2026-12-20): saved output, kept as printed below. Scripts it names under evidence/ or notebooks/ are
+now in work/experiments/.
+
 WARNING: Using incubator modules: jdk.incubator.vector
 26/12/14 09:36:37 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
 Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
