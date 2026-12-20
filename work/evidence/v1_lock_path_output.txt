@@ -1,0 +1,37 @@
+dir: /home/jovyan/lake/locks owner=jovyan mode=755
+/dev/sdd       ext4 1055762868 22314020 979745376   3% /home/jovyan/lake
+lock path: /home/jovyan/lake/locks/kk_writer.lock
+lock file existed before test: False
+
+== Scenario 1: one process acquires the lock
+  owner: pid=55625 ACQUIRED t=1797245732.872
+  lslocks: [['55625', 'FLOCK', 'WRITE', '/home/jovyan/lake/locks/kk_writer.lock']]
+
+== Scenario 2: second process, non-blocking, while the first holds it
+  second: pid=55628 BUSY exit 10
+
+== Scenario 3: kill the owner, another process acquires
+  owner process group before kill: [['55625', '55625', 'python']]
+  kill -9 -55625
+  owner exit code: -9
+  next: pid=55630 ACQUIRED t=1797245733.011 | pid=55630 RELEASED
+
+== Scenario 4: 10 rounds x 8 near-simultaneous processes
+  round 1: acquired=1 busy=7 other=0
+  round 2: acquired=1 busy=7 other=0
+  round 3: acquired=1 busy=7 other=0
+  round 4: acquired=1 busy=7 other=0
+  round 5: acquired=1 busy=7 other=0
+  round 6: acquired=1 busy=7 other=0
+  round 7: acquired=1 busy=7 other=0
+  round 8: acquired=1 busy=7 other=0
+  round 9: acquired=1 busy=7 other=0
+  round 10: acquired=1 busy=7 other=0
+
+== After test
+  lock file exists: True | lslocks holders: []
+  non-blocking acquire now succeeds: True (lock free)
+RESULT scenario 1: PASS
+RESULT scenario 2: PASS
+RESULT scenario 3: PASS
+RESULT scenario 4: PASS

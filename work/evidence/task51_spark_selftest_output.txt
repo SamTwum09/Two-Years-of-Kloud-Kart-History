@@ -1,0 +1,55 @@
+TZ in container: UTC
+===== POSITIVE: spark-submit kk/spark.py --self-test
+Spark 4.1.2; session timezone UTC; catalog lake = hadoop at /home/jovyan/lake/warehouse
+SHOW NAMESPACES IN lake -> []
+  OK   clickstream_legacy   sample=clickstream/year=2024/month=10/part-00000.parquet rows spark=64,829 reference=64,829 columns=11 values compared=713,119 differences=0
+  OK   clickstream_new      sample=clickstream/ingest_date=2025-07-14/mb-00000.parquet rows spark=26 reference=26 columns=12 values compared=312 differences=0
+  OK   orders_v1            sample=orders/export_date=2024-11-02/part-00000.parquet rows spark=2,890 reference=2,890 columns=13 values compared=37,570 differences=0
+  OK   orders_v2            sample=orders/export_date=2025-08-02/part-00000.parquet rows spark=3,668 reference=3,668 columns=13 values compared=47,684 differences=0
+  OK   products             sample=reference/products.parquet rows spark=1,200 reference=1,200 columns=7 values compared=8,400 differences=0
+  OK   promotions           sample=reference/promotions.csv rows spark=74 reference=74 columns=11 values compared=814 differences=0
+  OK   corrections          sample=corrections/finance_corrections.csv rows spark=35 reference=35 columns=8 values compared=280 differences=0
+SELF-TEST PASS
+exit code 0
+
+===== NEGATIVE: spark-submit kk/spark.py --self-test-negative
+Spark 4.1.2; session timezone UTC; catalog lake = hadoop at /home/jovyan/lake/warehouse
+SHOW NAMESPACES IN lake -> []
+
+== N1 orders_v2: row 0 unit_price_ghs +0.01; row 1 order_ts +1 microsecond; row 2 last digit of customer_id changed
+   gate format check on the altered copy: accepted (same columns and types)
+   rows spark=3,668 reference=3,668; differences reported=3; planted=3
+     key=('KK-1018121', 1) column=unit_price_ghs: spark=Decimal('900.00') reference=Decimal('899.99')
+     key=('KK-1018122', 1) column=order_ts: spark='2025-07-01 17:37:44.000001' reference='2025-07-01 17:37:44.000000'
+     key=('KK-1018122', 2) column=customer_id: spark='C0136340' reference='C0136345'
+   CAUGHT exactly the planted differences
+
+== N2 clickstream_legacy: row 0 price_ghs 154.99 -> next double up (1 ULP)
+   gate format check on the altered copy: accepted (same columns and types)
+   rows spark=64,829 reference=64,829; differences reported=1; planted=1
+     key=('E1396',) column=price_ghs: spark=154.99000000000004 reference=154.99
+   CAUGHT exactly the planted differences
+
+== N3 corrections: line 2 '67.00' -> '67.10' (genuine change: text AND typed value must differ); line 3 '115.00' -> '115.' (representation only: text differs, typed value must NOT)
+   gate format check on the altered copy: accepted (same columns and types)
+   rows spark=35 reference=35; differences reported=3; planted=3
+     key=('KK-1039422', '3') column=correct_discount_ghs: spark='115.' reference='115.00'
+     key=('KK-1039426', '1') column=correct_discount_ghs: spark='67.10' reference='67.00'
+     key=('KK-1039426', '1') column=correct_discount_ghs__typed: spark=Decimal('67.10') reference=Decimal('67.00')
+   CAUGHT exactly the planted differences
+
+== N4 clickstream_new: original file (unaltered), but Spark session timezone set to America/New_York instead of UTC
+   gate format check on the altered copy: accepted (same columns and types)
+   rows spark=26 reference=26; differences reported=26; planted=26
+     key=('ev713649',) column=event_ts: spark='2025-07-13 20:56:21.000000' reference='2025-07-14 00:56:21.000000'
+     key=('ev713901',) column=event_ts: spark='2025-07-13 22:40:52.000000' reference='2025-07-14 02:40:52.000000'
+     key=('ev714047',) column=event_ts: spark='2025-07-13 20:50:24.000000' reference='2025-07-14 00:50:24.000000'
+     key=('ev714134',) column=event_ts: spark='2025-07-13 20:52:34.000000' reference='2025-07-14 00:52:34.000000'
+     key=('ev714167',) column=event_ts: spark='2025-07-13 22:24:15.000000' reference='2025-07-14 02:24:15.000000'
+     key=('ev714290',) column=event_ts: spark='2025-07-13 20:53:18.000000' reference='2025-07-14 00:53:18.000000'
+     ... 20 more
+   CAUGHT exactly the planted differences
+
+removed /tmp/kk_51_r2: True
+NEGATIVE SELF-TEST PASS (every planted discrepancy caught, nothing else reported)
+exit code 0

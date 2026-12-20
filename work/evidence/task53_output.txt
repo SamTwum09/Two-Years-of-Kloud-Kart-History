@@ -1,0 +1,136 @@
+Kloud Kart Module 5A - Task 5.3 evidence: reference tables products, promotions, correction_list (2026-12-14, UTC)
+Design and test plan approved as proposed on 2026-12-14, before implementation; this file is the test record.
+
+HOW THIS FILE WAS MADE (read first)
+- The harness ran in the spark container under /tmp/kk_53 (part 1 14:41-14:47, part 2 14:47-14:51).
+- Its full console files (/tmp/kk_53/out.txt, out2.txt) were deleted with /tmp/kk_53 during clean-up BEFORE they
+  were copied here (my mistake). The lines below are the harness lines as captured verbatim in the session's tool
+  output at the time, trimmed to the result lines (Spark INFO/WARN noise left out, long lines cut where marked "...").
+- The two REAL lake.kk runs are fully preserved: their run records and logs stay in /home/jovyan/lake/logs, their
+  event logs in /home/jovyan/lake/spark-events, and their snapshots in the tables; section C re-reads them.
+- No token value appears in this file.
+
+A. HARNESS PART 1 (/tmp/kk_53/run.sh)
+=== 14:41:03 baseline
+  event logs 13; run files 0; warehouse entries 0
+  lock: owner details "released" (previous Task 5.2 run), no holders
+=== 14:41:03 RT2 direct run without the launcher (expect 77, no Spark, nothing created)
+  exit 77
+  warehouse entries 0          (no event log created)
+=== 14:41:04 RT1 gate failure: /tmp dataset = symlinks to dev + promotions.csv with a renamed column (expect 10, nothing created)
+  /tmp dataset files: 9226; damaged header: promo_code,promo_name,category,hero_product_id,discount_percent,starts_at_local,ends_at_local
+  log: [pipeline] run r20261214T144156Z-2689ce: raw-schema gate on /tmp/kk_53/data/dev ...
+  log: [pipeline] gate FAIL (exit 10): 9226 files, 2 failures, 0 value problems
+  log: [pipeline]   gate failure: ('reference/promotions.csv', "header does not match the known format: missing column(s) ['discount_pct']; unexpected column(s) ['discount_percent']")
+  log: [pipeline]   gate failure: ('<promotions>', 'required source has no valid file')
+  log: [pipeline] STOP (exit 10): raw-schema gate FAIL: nothing was written
+  [launch] RELEASED run=r20261214T144156Z-2689ce: failed (job exit 10); exit 10
+  launcher exit 10
+  warehouse entries 0          (no Spark session: no event log created)
+=== 14:42:28 RT1b (addition) builder data checks ... -> exit 1, NO RESULT LINES
+  HARNESS BUG: started with plain `python`; this image has pyspark only under spark-submit
+  ("ModuleNotFoundError: No module named 'pyspark'"). Same bug hit rt_probe_state.py (RT3) and rt_verify.py
+  (after RT4 and RT8). Re-run correctly with spark-submit in part 2 (section B).
+=== 14:42:30 RT3 schema guard on lake.probe (first attempt)
+  mkwrong launcher exit 0
+  log: [pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+  log: [pipeline] all checks passed before writing: {'products': 1200, 'promotions': 74, 'correction_list': 35}
+  log: [pipeline] STOP (exit 12): lake.probe.correction_list: existing columns [('order_id', 'string'), ('line_no', 'int')] differ from the declared [('order_id', 'string'), ('line_no_raw', 'string'), ... ]
+  [launch] RELEASED run=r20261214T144250Z-b13daa: failed (job exit 12); exit 12
+  pipeline launcher exit 12
+  (probe-state check produced nothing: harness bug above; RT3 repeated in part 2)
+  drop-probe launcher exit 0
+  warehouse now: (empty)
+=== 14:44:37 RT4 real build of lake.kk (expect 0)
+  [launch] RELEASED run=r20261214T144438Z-d26297: succeeded; exit 0
+  launcher exit 0
+  run id: r20261214T144438Z-d26297      (log lines: section C)
+=== 14:46:03 RT4-RT7, RT9 verification -> no output (harness bug; re-run in part 2)
+=== 14:46:03 RT8 re-run of lake.kk (expect 0)
+  [launch] RELEASED run=r20261214T144604Z-295492: succeeded; exit 0
+  launcher exit 0
+  run id: r20261214T144604Z-295492      (log lines: section C)
+=== 14:47:25 harness done
+
+B. HARNESS PART 2 (/tmp/kk_53/run2.sh: read-only checks via spark-submit; RT3 repeated)
+=== 14:47:49 RT4-RT9 verification of lake.kk after both runs (run1 r20261214T144438Z-d26297, run2 r20261214T144604Z-295492), read-only
+PASS RT4 tables in namespace: lake.kk holds ['correction_list', 'products', 'promotions']
+PASS RT4 products: rows 1,200 (expected 1,200); columns as declared: True (9 columns)
+PASS RT4 promotions: rows 74 (expected 74); columns as declared: True (13 columns)
+PASS RT4 correction_list: rows 35 (expected 35); columns as declared: True (15 columns)
+PASS RT5 products values: 1,200 rows x 7 columns compared with pyarrow: 0 differences; src_file/_run_id wrong on 0 rows
+PASS RT5 promotions values: 74 rows x 12 values compared with Python csv: 0 differences []
+PASS RT9 promotions parse agreement: Spark vs Python parse of hero_product_id, discount_pct, both windows on 74 rows: 0 disagreements; scope: Counter({'category': 72, 'all': 2})
+PASS RT5 correction_list values: 35 rows x 15 columns (incl. fingerprint recomputed with hashlib, occurrence, duplicate_status) compared as multisets: 0 unmatched Spark rows
+PASS RT9 corrections parse agreement: Spark vs Python parse of line_no, correct_discount_ghs, raised_on on 35 rows
+PASS RT6 corrections statuses: duplicate_status {'first': 33, 'duplicate_identical': 2}; conflicting duplicates 0; unparseable 0; match_status null on 35/35
+PASS RT7 products snapshot properties: 2 snapshot(s) [(2872797369045074266, 'overwrite', 'r20261214T144438Z-d26297', 'local-1797259513823'), (7673136796654408618, 'overwrite', 'r20261214T144604Z-295492', 'local-1797259602793')]; kk.catalogue_sha256 equals the file's sha256 on every snapshot: True
+PASS RT7 promotions snapshot properties: 2 snapshot(s) [(984324321095649454, 'overwrite', 'r20261214T144438Z-d26297', 'local-1797259513823'), (2739639801718425960, 'overwrite', 'r20261214T144604Z-295492', 'local-1797259602793')]
+PASS RT7 correction_list snapshot properties: 2 snapshot(s) [(1847015955981051083, 'overwrite', 'r20261214T144438Z-d26297', 'local-1797259513823'), (7437139838676131352, 'overwrite', 'r20261214T144604Z-295492', 'local-1797259602793')]
+PASS RT8 products: 2 snapshots; (rows, checksum) now (1200, Decimal('35652643985189238078')) vs previous (1200, Decimal('35652643985189238078')); sorted rows equal True; _run_id now {'r20261214T144604Z-295492'}, previous snapshot (time travel) {'r20261214T144438Z-d26297'}
+PASS RT8 promotions: 2 snapshots; (rows, checksum) now (74, Decimal('61198305787555045378')) vs previous (74, Decimal('61198305787555045378')); sorted rows equal True; _run_id now {'r20261214T144604Z-295492'}, previous snapshot (time travel) {'r20261214T144438Z-d26297'}
+PASS RT8 correction_list: 2 snapshots; (rows, checksum) now (35, Decimal('6208768569662825570')) vs previous (35, Decimal('6208768569662825570')); sorted rows equal True; _run_id now {'r20261214T144604Z-295492'}, previous snapshot (time travel) {'r20261214T144438Z-d26297'}
+VERIFY PASS
+  (RT8 checksum = count + sum of xxhash64 over every column except _run_id; plus a full sorted-row comparison)
+
+=== 14:48:23 RT1b (addition) builder data checks on /tmp copies, read-only
+PASS RT1b dup_product: StageStop 11: products: duplicate product_id: 1 row(s), e.g. [{'product_id': 10001, 'count': 2}]
+PASS RT1b missing_hero: StageStop 11: promotions: hero_product_id not in products: 1 row(s), e.g. [{'hero_product_id': 99999, 'promo_code': 'FS2410A', ...
+PASS RT1b window_backwards: StageStop 11: promotions: window ends at or before it starts: 1 row(s), e.g. [{'promo_code': 'FS2410A', ...
+PASS RT1b unknown_category: StageStop 11: promotions: category that no product has: 1 row(s), e.g. [{'scope_category': 'Gardening', 'promo_code': 'FS2410A', ...
+PASS RT1b conflicting_correction: StageStop 11: correction_list: conflicting duplicates (same order line, different values): 1 row(s), e.g. [{'order_id': 'KK-1039426', 'line_no': 1, 'count': 2}]
+PASS RT1b unparseable_window: StageStop 11: promotions: Spark could not parse starts_at_utc: 1 row(s), e.g. [{'promo_code': 'FS2410A', ...
+RT1b PASS
+  (builders called directly on edited copies in /tmp; the gate is bypassed on purpose; nothing written)
+
+=== 14:49:09 RT3 repeated: wrong-schema lake.probe.correction_list, then --namespace probe (expect 12, no snapshots anywhere)
+  mkwrong launcher exit 0
+[pipeline] STOP (exit 12): lake.probe.correction_list: existing columns [('order_id', 'string'), ('line_no', 'int')] differ from the declared [('order_id', 'string'), ('line_no_raw', 'string'), ('line ...
+[launch] RELEASED run=r20261214T144927Z-1b0575: failed (job exit 12); exit 12
+  pipeline launcher exit 12
+  lake.probe state:
+  lake.probe.products: snapshots=0 rows=0 columns=['product_id', 'product_name', 'category', 'subcategory', 'brand', 'list_price_ghs', 'launched_on', 'src_file', '_run_id']
+  lake.probe.correction_list: snapshots=0 rows=0 columns=['order_id', 'line_no']
+  lake.probe.promotions: snapshots=0 rows=0 columns=['promo_code', 'promo_name', 'category_raw', 'scope', 'scope_category', 'hero_product_id', 'discount_pct', 'starts_at_local', 'ends_at_local', 'starts_at_utc', 'ends_at_utc', 'src_file', '_run_id']
+  drop-probe launcher exit 0
+  warehouse now: kk ; lake/:
+=== 14:51:13 part 2 done
+  Note: products and promotions were CREATED empty (0 snapshots, 0 rows) before the correction_list check
+  stopped the run: the schema check creates missing tables first. No data was written to any table.
+
+C. THE TWO REAL lake.kk RUNS (re-read from /home/jovyan/lake/logs after clean-up)
+--- r20261214T144438Z-d26297.log
+[kk self-check] PASS: run r20261214T144438Z-d26297; lock held by ancestor(s) [(143261, 'java'), (143260, 'python')]
+[pipeline] run r20261214T144438Z-d26297: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[kk self-check] PASS: run r20261214T144438Z-d26297; lock held by ancestor(s) [(143261, 'java'), (143260, 'python')]
+[pipeline] all checks passed before writing: {'products': 1200, 'promotions': 74, 'correction_list': 35}
+[pipeline] replaced lake.kk.products: 1200 rows, snapshot 2872797369045074266
+[pipeline] replaced lake.kk.promotions: 74 rows, snapshot 984324321095649454
+[pipeline] replaced lake.kk.correction_list: 35 rows, snapshot 1847015955981051083
+[pipeline] PIPELINE RESULT {"stage": "reference", "run_id": "r20261214T144438Z-d26297", "namespace": "kk", "rows": {"products": 1200, "promotions": 74, "correction_list": 35}, "snapshots": {"products": 2872797369045074266, "promotions": 984324321095649454, "correction_list": 1847015955981051083}, "catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1", "correction_duplicates_identical": 2}
+record: {'run_id': 'r20261214T144438Z-d26297', 'start_utc': '2026-12-14T14:44:38+00:00', 'end_utc': '2026-12-14T14:46:02+00:00', 'state': 'finished', 'exit_code': 0, 'job_exit_code': 0, 'outcome': 'succeeded'}
+--- r20261214T144604Z-295492.log
+[kk self-check] PASS: run r20261214T144604Z-295492; lock held by ancestor(s) [(144225, 'java'), (144224, 'python')]
+[pipeline] run r20261214T144604Z-295492: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[kk self-check] PASS: run r20261214T144604Z-295492; lock held by ancestor(s) [(144225, 'java'), (144224, 'python')]
+[pipeline] all checks passed before writing: {'products': 1200, 'promotions': 74, 'correction_list': 35}
+[pipeline] replaced lake.kk.products: 1200 rows, snapshot 7673136796654408618
+[pipeline] replaced lake.kk.promotions: 74 rows, snapshot 2739639801718425960
+[pipeline] replaced lake.kk.correction_list: 35 rows, snapshot 7437139838676131352
+[pipeline] PIPELINE RESULT {"stage": "reference", "run_id": "r20261214T144604Z-295492", "namespace": "kk", "rows": {"products": 1200, "promotions": 74, "correction_list": 35}, "snapshots": {"products": 7673136796654408618, "promotions": 2739639801718425960, "correction_list": 7437139838676131352}, "catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1", "correction_duplicates_identical": 2}
+record: {'run_id': 'r20261214T144604Z-295492', 'start_utc': '2026-12-14T14:46:04+00:00', 'end_utc': '2026-12-14T14:47:25+00:00', 'state': 'finished', 'exit_code': 0, 'job_exit_code': 0, 'outcome': 'succeeded'}
+
+D. CLEAN-UP AND RT10 FINAL STATE (14:52-14:55)
+removed 23 test items: 9 event logs (mkwrong, RT3 x2, drop-probe x2, RT1b, verify, probe-state, mkwrong #2) and
+  14 run files (7 test runs: RT1, mkwrong x2, RT3 x2, drop-probe x2); kept: the 2 real runs' records, logs, event logs
+/tmp/kk_53 removed; no kk files in /tmp; no __pycache__ under work/jobs
+  [Correction added 15:04] the `launch.py --status` call that came right after this check imported kk/ without
+  PYTHONDONTWRITEBYTECODE and recreated work/jobs/kk/__pycache__ (14:51:26). Found and removed 15:04; none remain.
+event logs now 15 (baseline 13 + 2 kept); run files now: the 2 real runs (.json + .log)
+warehouse: kk / kk: correction_list products promotions      (lake.probe dropped)
+LOCK FREE; holders []; other processes with the file open but no lock: []
+raw manifest OK: 9226 files (sha256 -c); manifest file hash 2d4a603ce0557fb5 (unchanged)
+docker-compose.yml 3d0aa190f139b290, spark-defaults.conf b03f5f1063422843, .env mtime 2026-12-12 11:40:55 (all unchanged)
+Git: 0 commits, 0 staged, untracked entries only (unchanged)

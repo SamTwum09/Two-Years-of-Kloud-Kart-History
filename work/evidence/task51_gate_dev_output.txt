@@ -1,0 +1,11 @@
+Raw-schema gate | root /home/jovyan/data/dev | files found 9226 | classified 9226
+  clickstream_legacy   files     10 rows     713,521
+  clickstream_new      files  9,188 rows   1,451,552
+  orders_v1            files      9 rows      31,961 | export_date 2024-11-02 .. 2025-07-02
+  orders_v2            files     16 rows      74,062 | export_date 2025-08-02 .. 2026-10-02
+  products             files      1 rows       1,200
+  promotions           files      1 rows          74
+  corrections          files      1 rows          35
+  manifest: 9,226 listed, 9,226 found, extra [], missing []
+RESULT PASS
+exit code 0; elapsed 150e-1 s

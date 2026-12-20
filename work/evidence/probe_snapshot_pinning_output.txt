@@ -1,0 +1,134 @@
+WARNING: Using incubator modules: jdk.incubator.vector
+26/12/14 09:56:51 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/14 09:56:53 INFO SparkContext: Running Spark version 4.1.2
+26/12/14 09:56:53 INFO SparkContext: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 09:56:53 INFO SparkContext: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 09:56:53 INFO ResourceUtils: ==============================================================
+26/12/14 09:56:53 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/14 09:56:53 INFO ResourceUtils: ==============================================================
+26/12/14 09:56:53 INFO SparkContext: Submitted application: kk-probe-snapshot-pinning
+26/12/14 09:56:54 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 09:56:54 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 09:56:54 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 09:56:54 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 09:56:54 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 09:56:54 INFO Utils: Successfully started service 'sparkDriver' on port 46777.
+26/12/14 09:56:54 INFO SparkEnv: Registering MapOutputTracker
+26/12/14 09:56:54 INFO SparkEnv: Registering BlockManagerMaster
+26/12/14 09:56:54 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/14 09:56:54 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/14 09:56:54 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/14 09:56:54 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-f429a700-118f-4e02-a36f-df76c6ca70e6
+26/12/14 09:56:54 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/14 09:56:55 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/14 09:56:55 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/14 09:56:55 INFO SparkContext: Added JAR file:///opt/iceberg/iceberg-spark-runtime-4.1_2.13-1.11.0.jar at spark://f3762f61ad8e:46777/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797242213871
+26/12/14 09:56:55 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/14 09:56:55 INFO ResourceProfile: Limiting resource is cpu
+26/12/14 09:56:55 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/14 09:56:55 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 09:56:55 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 09:56:55 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 09:56:55 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 09:56:55 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 09:56:55 INFO Executor: Starting executor ID driver on host f3762f61ad8e
+26/12/14 09:56:55 INFO Executor: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 09:56:55 INFO Executor: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 09:56:55 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/14 09:56:55 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@2ef85f76 for default.
+26/12/14 09:56:55 INFO Executor: Fetching spark://f3762f61ad8e:46777/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797242213871
+26/12/14 09:56:55 INFO TransportClientFactory: Successfully created connection to f3762f61ad8e/172.20.0.2:46777 after 37 ms (0 ms spent in bootstraps)
+26/12/14 09:56:55 INFO Utils: Fetching spark://f3762f61ad8e:46777/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to /tmp/spark-fc460f06-5055-4a90-a5f5-53a5169d9f50/userFiles-ffdbbcef-d215-41f8-a9cc-43c1d99c1850/fetchFileTemp17783201886495503039.tmp
+26/12/14 09:56:55 INFO Executor: Adding file:/tmp/spark-fc460f06-5055-4a90-a5f5-53a5169d9f50/userFiles-ffdbbcef-d215-41f8-a9cc-43c1d99c1850/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to class loader default
+26/12/14 09:56:56 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 46453.
+26/12/14 09:56:56 INFO NettyBlockTransferService: Server created on f3762f61ad8e:46453
+26/12/14 09:56:56 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/14 09:56:56 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, f3762f61ad8e, 46453, None)
+26/12/14 09:56:56 INFO BlockManagerMasterEndpoint: Registering block manager f3762f61ad8e:46453 with 2.2 GiB RAM, BlockManagerId(driver, f3762f61ad8e, 46453, None)
+26/12/14 09:56:56 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, f3762f61ad8e, 46453, None)
+26/12/14 09:56:56 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, f3762f61ad8e, 46453, None)
+26/12/14 09:56:56 INFO RollingEventLogFilesWriter: Logging events to file:/home/jovyan/lake/spark-events/eventlog_v2_local-1797242215352/events_1_local-1797242215352.zstd
+app id: local-1797242215352 | namespaces in lake before: []
+    SQL> CREATE NAMESPACE lake.probe
+    SQL> CREATE TABLE lake.probe.t_a (k INT, run STRING, amount DECIMAL(12,2)) USING iceberg
+    SQL> CREATE TABLE lake.probe.t_b (k INT, run STRING, amount DECIMAL(12,2)) USING iceberg
+    SQL> CREATE TABLE lake.probe.published_runs (seq BIGINT, run_id STRING, refs MAP<STRING, STRUCT<tag: STRING, snapshot_id: BIGINT>>) USING iceberg
+    SQL> INSERT INTO lake.probe.t_a VALUES (0, 'seed', 0.00)
+    SQL> INSERT INTO lake.probe.t_b VALUES (0, 'seed', 0.00)
+
+====================================================================================================
+TEST 1 publish validated run r1 with tags and recorded snapshot ids
+    SQL> ALTER TABLE lake.probe.t_a CREATE BRANCH b_r1
+    SQL> ALTER TABLE lake.probe.t_b CREATE BRANCH b_r1
+    DataFrame> writeTo('<table>.branch_b_r1').overwrite(lit(True)) for t_a and t_b
+    SQL> ALTER TABLE lake.probe.t_a CREATE TAG run_r1 AS OF VERSION 1031850124495863625
+    SQL> ALTER TABLE lake.probe.t_b CREATE TAG run_r1 AS OF VERSION 8937999419180164145
+    SQL> INSERT INTO lake.probe.published_runs SELECT 1, 'r1', map('lake.probe.t_a', named_struct('tag', 'run_r1', 'snapshot_id', CAST(1031850124495863625 AS BIGINT)), 'lake.probe.t_b', named_struct('tag', 'run_r1', 'snapshot_id', CAST(8937999419180164145 AS BIGINT)))
+    SQL> CALL lake.system.fast_forward('probe.t_a', 'main', 'b_r1')
+    SQL> ALTER TABLE lake.probe.t_a DROP BRANCH b_r1
+    SQL> CALL lake.system.fast_forward('probe.t_b', 'main', 'b_r1')
+    SQL> ALTER TABLE lake.probe.t_b DROP BRANCH b_r1
+
+[PASS] 1 publish r1: tags and pointer ids agree
+    observed: pointer run r1, recorded ids {'lake.probe.t_b': 8937999419180164145, 'lake.probe.t_a': 1031850124495863625}; tags point at the same ids True; pointer commits 1
+
+====================================================================================================
+TEST 2/3 session views pinned by snapshot id from the pointer; both tables at r1
+    SQL> CREATE OR REPLACE TEMP VIEW v_a AS SELECT * FROM lake.probe.t_a VERSION AS OF 1031850124495863625
+    SQL> CREATE OR REPLACE TEMP VIEW v_b AS SELECT * FROM lake.probe.t_b VERSION AS OF 8937999419180164145
+    SQL> CREATE OR REPLACE TEMP VIEW v_a_tag AS SELECT * FROM lake.probe.t_a VERSION AS OF 'run_r1'   (and v_b_tag; comparison only)
+
+[PASS] 2/3 id-pinned views return r1 for both tables
+    observed: {'ok': True, 'report': {'a_runs': 'r1', 'b_runs': 'r1', 'b_total': '100.00', 'a_total': '100.00'}}
+
+====================================================================================================
+TEST 8 open session keeps reading r1 after r2 is published
+    SQL> ALTER TABLE lake.probe.t_a CREATE BRANCH b_r2
+    SQL> ALTER TABLE lake.probe.t_b CREATE BRANCH b_r2
+    DataFrame> writeTo('<table>.branch_b_r2').overwrite(lit(True)) for t_a and t_b
+    SQL> ALTER TABLE lake.probe.t_a CREATE TAG run_r2 AS OF VERSION 4783292245210645189
+    SQL> ALTER TABLE lake.probe.t_b CREATE TAG run_r2 AS OF VERSION 2837762514288731343
+    SQL> INSERT INTO lake.probe.published_runs SELECT 2, 'r2', map('lake.probe.t_a', named_struct('tag', 'run_r2', 'snapshot_id', CAST(4783292245210645189 AS BIGINT)), 'lake.probe.t_b', named_struct('tag', 'run_r2', 'snapshot_id', CAST(2837762514288731343 AS BIGINT)))
+    SQL> CALL lake.system.fast_forward('probe.t_a', 'main', 'b_r2')
+    SQL> ALTER TABLE lake.probe.t_a DROP BRANCH b_r2
+    SQL> CALL lake.system.fast_forward('probe.t_b', 'main', 'b_r2')
+    SQL> ALTER TABLE lake.probe.t_b DROP BRANCH b_r2
+
+[PASS] 8 id-pinned session unaffected by publishing r2
+    observed: pointer now r2; open session report {'ok': True, 'report': {'a_runs': 'r1', 'b_runs': 'r1', 'b_total': '100.00', 'a_total': '100.00'}}; main now ['r2']
+
+====================================================================================================
+TEST 4 delete the r1 tags while the session is open
+    SQL> ALTER TABLE lake.probe.t_a DROP TAG run_r1
+    SQL> ALTER TABLE lake.probe.t_b DROP TAG run_r1
+
+[PASS] 4 tags deleted: id-pinned views keep working; tag-pinned views
+    observed: id-pinned report {'ok': True, 'report': {'a_runs': 'r1', 'b_runs': 'r1', 'b_total': '100.00', 'a_total': '100.00'}}; tag-pinned report {'ok': True, 'report': {'a_runs': 'r1', 'b_runs': 'r1', 'b_total': '100.00', 'a_total': '100.00'}}; r1 snapshots still in metadata {'t_a': True, 't_b': True}
+
+====================================================================================================
+TEST 5 new session (separate process) pinned to r1 ids after tag deletion
+
+[PASS] 5 new session with r1 ids works while snapshots exist, but they are no longer protected
+    observed: {'checks': {'t_a': {'snapshot_in_metadata': True, 'protected_by_a_tag': False}, 't_b': {'snapshot_in_metadata': True, 'protected_by_a_tag': False}}, 'ok': True, 'report': {'a_runs': 'r1', 'b_runs': 'r1', 'b_total': '100.00', 'a_total': '100.00'}}
+    proves:   recorded + still in metadata = queryable; but no tag protects it
+
+====================================================================================================
+TEST 6 snapshot expiry: untagged r1 vs tagged r2
+    SQL> CALL lake.system.expire_snapshots(table => 'probe.t_a', older_than => TIMESTAMP '2026-12-14 09:57:40', retain_last => 1)
+    expire output: [(3, 0, 0, 3, 2, 0)]
+    SQL> CALL lake.system.expire_snapshots(table => 'probe.t_b', older_than => TIMESTAMP '2026-12-14 09:57:40', retain_last => 1)
+    expire output: [(3, 0, 0, 3, 2, 0)]
+
+[PASS] 6 expiry removes the recorded-but-untagged r1 snapshots; tagged r2 survives
+    observed: snapshot counts before {t_a: 3, t_b: 3} after {t_a: 1, t_b: 1}; r1 kept {'t_a': False, 't_b': False}; r2 kept {'t_a': True, 't_b': True}; r1 ids still recorded in pointer True; OPEN session pinned to r1 now: {'ok': False, 'error': 'IllegalArgumentException: Cannot find snapshot with ID 1031850124495863625'}
+    proves:   recording an id in the pointer does NOT protect it; only a tag (or branch) does
+
+====================================================================================================
+TEST 7 invalid, missing or expired snapshot ids
+
+[PASS] 7 bad ids are refused, never answered from main
+    observed: {'expired r1 id': 'refused: IllegalArgumentException: Cannot find snapshot with ID 1031850124495863625', 'never existed id': 'refused: IllegalArgumentException: Cannot find snapshot with ID 1234567890123456789', 'negative id': 'refused: ParseException: ', 'create view on bad id': 'refused at creation: IllegalArgumentException: Cannot find snapshot with ID 1234567890123456789'}; new session with expired r1 ids: {'checks': {'t_a': {'snapshot_in_metadata': False, 'protected_by_a_tag': False}, 't_b': {'snapshot_in_metadata': False, 'protected_by_a_tag': False}}, 'ok': False, 'error': 'view creation failed: IllegalArgumentException: Cannot find snapshot with ID 1031850124495863625'}
+
+cleanup: namespaces in lake now: [] | warehouse/probe exists: False | warehouse/kk exists: False
+SUMMARY: [('1 publish r1: tags and pointer ids agree', 'PASS'), ('2/3 id-pinned views return r1 for both tables', 'PASS'), ('8 id-pinned session unaffected by publishing r2', 'PASS'), ('4 tags deleted: id-pinned views keep working; tag-pinned views', 'PASS'), ('5 new session with r1 ids works while snapshots exist, but they are no longer protected', 'PASS'), ('6 expiry removes the recorded-but-untagged r1 snapshots; tagged r2 survives', 'PASS'), ('7 bad ids are refused, never answered from main', 'PASS')]

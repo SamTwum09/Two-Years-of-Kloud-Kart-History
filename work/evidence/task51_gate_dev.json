@@ -1,0 +1,76 @@
+{
+ "root": "/home/jovyan/data/dev",
+ "status": "PASS",
+ "exit_code": 0,
+ "files_found": 9226,
+ "classified": 9226,
+ "variants": {
+  "clickstream_new": {
+   "files": 9188,
+   "rows": 1451552
+  },
+  "clickstream_legacy": {
+   "files": 10,
+   "rows": 713521
+  },
+  "corrections": {
+   "files": 1,
+   "rows": 35
+  },
+  "orders_v1": {
+   "files": 9,
+   "rows": 31961
+  },
+  "orders_v2": {
+   "files": 16,
+   "rows": 74062
+  },
+  "products": {
+   "files": 1,
+   "rows": 1200
+  },
+  "promotions": {
+   "files": 1,
+   "rows": 74
+  }
+ },
+ "orders_dates": {
+  "orders_v1": [
+   "2024-11-02",
+   "2024-12-02",
+   "2025-01-02",
+   "2025-02-02",
+   "2025-03-02",
+   "2025-04-02",
+   "2025-05-02",
+   "2025-06-02",
+   "2025-07-02"
+  ],
+  "orders_v2": [
+   "2025-08-02",
+   "2025-09-02",
+   "2025-10-02",
+   "2025-11-02",
+   "2025-12-02",
+   "2026-01-02",
+   "2026-01-05",
+   "2026-02-02",
+   "2026-03-02",
+   "2026-04-02",
+   "2026-05-02",
+   "2026-06-02",
+   "2026-07-02",
+   "2026-08-02",
+   "2026-09-02",
+   "2026-10-02"
+  ]
+ },
+ "failures": [],
+ "value_problems": [],
+ "manifest": {
+  "manifest_files": 9226,
+  "found_files": 9226,
+  "extra": [],
+  "missing": []
+ }
+}

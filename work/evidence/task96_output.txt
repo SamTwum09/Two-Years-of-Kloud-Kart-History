@@ -1,0 +1,1089 @@
+Sloppiness-review code fixes and their re-test, 2026-12-16; clean-machine timing run and full-history check, section 10; corrections before/after by time travel, section 11. Evidence for runbooks/recovery.md (sections 4 and 5),
+ADR-002 and ADR-003. Four defects found in a read-only review of the code were fixed with the decision owner's approval, then
+re-tested on the development copy (--dataset dev) in lake.probe only. lake.kk was not written. Every run went through the launcher.
+Output lines are copied from the run outputs; long checksums were cut to 16 characters; some lines were cut at a fixed width.
+Complete logs: /home/jovyan/lake/logs/<run_id>.log in the lake volume (not part of this submission).
+
+==== 1. The four defects and the fixes
+  F1 promotion_performance pinned its inputs to the NEWEST committed snapshot (ORDER BY committed_at DESC LIMIT 1). After a
+     rollback the newest snapshot is no longer the current one, so the stage would have read rows the table no longer shows.
+     Fix: new helper kk/spark.py current_snapshot() = the snapshot the table's `main` reference points to; used for the inputs
+     and for the read-back check when a month run writes nothing. The other newest-snapshot queries run straight after the
+     job's own commit, under the writer lock, where newest = current; they are unchanged.
+  F2 maintain.py went on to expire snapshots and remove orphan files (both permanent) on the remaining tables after a table's
+     check had failed, and an exception skipped clean-up (run_id property, spark.stop()).
+     Fix: stop at the first failed check (exit 11, the later tables are listed as not maintained); try/finally for clean-up.
+  F3 A month run's orders result reported clock_corrected_copies and lines_without_category for the WHOLE history next to
+     month-only counts, and its summary line printed the whole-history raw count in a month equation.
+     Fix: both counts are taken on the month slice; the whole-history values are logged in "all months checked"; the summary
+     line prints the month's raw count.
+  F4 A missing checksum manifest gave an unhandled error (exit 1) or silently skipped integrity checks.
+     Fix: the pipeline stops before reading anything with exit 10 (named EXIT_GATE_FAIL, which also replaces the bare 10s).
+
+==== 2. Code state
+---- SHA-256 prefixes before the fixes (the code of every run in task93-task95)
+  ace71e7725a9c437 *pipeline.py
+  39088252d71efbd9 *maintain.py
+  f4a96ea79e8a7605 *kk/spark.py
+  440c220be649a533 *kk/config.py
+  61cd896a88fcde18 *launch.py
+  87735f0ff1791d5d *check_raw_schemas.py
+  cd671b9efc7d5b3f *kk/schemas.py
+---- After the fixes (the code of every run below; unchanged throughout)
+  cb00b0b512dcaabe *pipeline.py
+  6b8796e61cf05ece *maintain.py
+  48595b6c45fab767 *kk/spark.py
+  440c220be649a533 *kk/config.py
+  61cd896a88fcde18 *launch.py
+  87735f0ff1791d5d *check_raw_schemas.py
+  cd671b9efc7d5b3f *kk/schemas.py
+  kk/config.py, launch.py, check_raw_schemas.py and kk/schemas.py are unchanged.
+---- Diffs
+  --- spark.py
+  +++ spark.py
+  @@ -236,6 +236,15 @@
+       return spark.sql(f"SELECT snapshot_id FROM {table}.snapshots ORDER BY committed_at DESC LIMIT 1").collect()[0][0]
+  +def current_snapshot(spark, table):
+  +    """The snapshot the table's `main` branch points to: what a plain read of the table returns. Not the newest committed
+  +    snapshot, which after a rollback is no longer the current one (sloppiness review, 2026-12-16)."""
+  +    rows = spark.sql(f"SELECT snapshot_id FROM {table}.refs WHERE name = 'main'").collect()
+  +    if not rows:
+  +        raise RuntimeError(f"{table} has no current snapshot")
+  +    return rows[0][0]
+  +
+  +
+   def append_rows(spark, table, df, declared, run_id):
+       """APPEND rows to an append-only Iceberg table in ONE commit tagged with the run (Task 5.6: reconciliation_log,
+       pipeline_runs). Same schema checks as replace_table; existing rows are never touched. Returns the new snapshot id."""
+  --- pipeline.py
+  +++ pipeline.py
+  @@ -77,7 +77,11 @@
+   sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+   from kk import config, schemas                                           # noqa: E402
+  -from kk.spark import write_self_check, get_spark, read_raw, ensure_table, replace_table, TableSchemaMismatch   # noqa: E402
+  +from kk.spark import (write_self_check, get_spark, read_raw, ensure_table, replace_table, current_snapshot,   # noqa: E402
+  +                      TableSchemaMismatch)
+  +
+  +
+  +EXIT_GATE_FAIL = 10    # check_raw_schemas.py's FAIL code: missing/unlisted raw files, schema mismatch, no manifest
+   class StageStop(Exception):
+  @@ -470,7 +474,7 @@
+           not_selected = sorted(r for r in listed if expected(r) and r not in selected)
+           unlisted = sorted(r for r in selected if r not in listed)
+           if not_selected or unlisted:
+  -            raise StageStop(10, f"month {month}: folder coverage differs from the manifest: listed but missing or not "
+  +            raise StageStop(EXIT_GATE_FAIL, f"month {month}: folder coverage differs from the manifest: listed but missing or not "
+                                   f"selected {not_selected[:10]}; selected but not listed {unlisted[:10]}")
+       days = {ingest(p) for p in sel_new}
+       first_new = min((ingest(p) for p in files["clickstream_new"]), default=None)
+  @@ -497,7 +501,7 @@
+       if g["status"] != "PASS" or bad_hash:
+           for f in g["failures"][:10]:
+               say("  gate failure:", f)
+  -        raise StageStop(g["exit_code"] or 10, f"month gate {g['status']}; files differing from the manifest {bad_hash[:10]}: "
+  +        raise StageStop(g["exit_code"] or EXIT_GATE_FAIL, f"month gate {g['status']}; files differing from the manifest {bad_hash[:10]}: "
+                                                 f"nothing was written")
+       return {"status": g["status"], "exit_code": g["exit_code"], "scope": "selected", "files": g["files_found"],
+               "failures": len(g["failures"]), "value_problems": len(g["value_problems"]), "integrity_checked": len(sel["selected_rels"])}
+  @@ -1139,6 +1143,8 @@
+           mstats = {**cstats, "applied": applied.count(), "discount_delta": delta_m if delta_m is not None else 0,
+                     "applied_all_months": cstats["applied"]}
+           n_x, n_l, n_r = exports.count(), lines.count(), rejected.count()
+  +        all_counts.update(clock_corrected=n_corr, without_category=no_cat)          # whole history, logged below
+  +        n_corr, no_cat = exports.where("clock_corrected").count(), lines.where(F.col("category").isNull()).count()
+           by_reason = {r[0]: r[1] for r in rejected.groupBy("reason_code").count().collect()}
+           superseded = n_x - n_l
+           if stats["raw_rows_month"] != n_x + n_r:
+  @@ -1147,7 +1153,8 @@
+               f"rejected {n_r}; corrections in the month {mstats['applied']} (of {cstats['applied']} applicable), discount to move {mstats['discount_delta']}")
+       else:
+           mstats = cstats
+  -    say(f"orders: all checks passed before writing: raw {stats['raw_rows']} ({stats['files']} files) = exports {n_x} + "
+  +    say(f"orders: all checks passed before writing: raw {stats['raw_rows_month'] if month else stats['raw_rows']} "
+  +        f"({stats['files']} files) = exports {n_x} + "
+           f"rejected {n_r} {by_reason}; exports {n_x} = order_lines {n_l} + superseded {superseded}; "
+           f"clock_correction={clock}: {n_corr} copies corrected; lines without category {no_cat}; corrections: list "
+           f"{cstats['list_rows']} = applied {cstats['applied']} + duplicate {cstats['duplicate_identical']} + unmatched "
+  @@ -1281,7 +1288,7 @@
+           full = f"{C}.{src_ns}.{t}"
+           if not spark.catalog.tableExists(full):
+               raise StageStop(config.EXIT_DATA_CHECK, f"{full} does not exist: run the earlier stages first")
+  -        snaps_in[t] = spark.sql(f"SELECT snapshot_id FROM {full}.snapshots ORDER BY committed_at DESC LIMIT 1").collect()[0][0]
+  +        snaps_in[t] = current_snapshot(spark, full)      # current, not newest: a rolled-back snapshot is never read
+           spark.sql(f"SELECT * FROM {full} VERSION AS OF {snaps_in[t]}").createOrReplaceTempView(f"pp_{t}")
+       n_promo = spark.table("pp_promotions").count()
+       if n_promo == 0:
+  @@ -1441,8 +1448,8 @@
+       else:
+           snap = replace_table(spark, table, out, schemas.CURATED["promotion_performance"], run_id, props)
+           say(f"replaced {table}: {n_rows} rows, snapshot {snap}")
+  -    if snap is None:
+  -        snap = spark.sql(f"SELECT snapshot_id FROM {table}.snapshots ORDER BY committed_at DESC LIMIT 1").collect()[0][0]
+  +    if snap is None:                               # nothing written this run: check the version a reader sees now
+  +        snap = current_snapshot(spark, table)
+       rb = spark.sql(f"SELECT count(*) AS n, coalesce(sum(promo_lines), 0) AS lines, coalesce(sum(promo_net_ghs), 0) AS net "
+                      f"FROM {table} VERSION AS OF {snap}").collect()[0]
+       if rb.net != attr_net:
+  @@ -1552,6 +1559,10 @@
+                       help="probe = tests only")
+       args = ap.parse_args(argv)
+       write_self_check()                     # before the gate and before Spark: a direct run stops here (77)
+  +    manifest = config.MANIFESTS.get(args.dataset)
+  +    if manifest is None or not manifest.exists():   # every integrity check depends on it: never run without one
+  +        say(f"STOP (exit {EXIT_GATE_FAIL}): no checksum manifest for dataset {args.dataset} ({manifest}): nothing was read or written")
+  +        return EXIT_GATE_FAIL
+       try:
+           run_stages(args.dataset, args.namespace, args.stage or "month", args.clock_correction, args.month)
+       except StageStop as e:
+  --- maintain.py
+  +++ maintain.py
+  @@ -19,7 +19,7 @@
+    4. remove orphan files older than --orphan-days: files in the table folder that no snapshot references (left by a
+       killed write; runbook §5). PERMANENT. The age floor protects the files of a write in progress; the writer lock
+       already prevents a concurrent launcher write. Floor: 1 day (Iceberg's own minimum).
+  -Checks (any failure -> exit 11): current data of every table unchanged (row count + an order-independent checksum of
+  +Checks (any failure -> exit 11, and the job stops there: the tables after it are not touched): current data of every table unchanged (row count + an order-independent checksum of
+   all columns), every tag still points to the same snapshot and is readable, every data file of the current snapshot
+   exists on disk. Run ids: with --apply the job sets the session property spark.sql.iceberg.snapshot-property.run_id.
+   Observed in Step D (2 apply runs x 10 tables): the newest snapshot after each table's maintenance, the one this report
+  @@ -72,72 +72,78 @@
+       bad = []
+       if a.apply:
+           spark.conf.set("spark.sql.iceberg.snapshot-property.run_id", run_id)
+  -    for t in tables:
+  -        full, ident = f"{config.CATALOG}.{a.namespace}.{t}", f"{a.namespace}.{t}"
+  -        cols = [f.name for f in spark.table(full).schema.fields]
+  -        # decimal(38,0): a sum of 64-bit hashes overflows bigint (found in the Step D test, fixed)
+  -        fp_sql = (f"SELECT count(*) n, coalesce(sum(CAST(xxhash64({', '.join('`' + c + '`' for c in cols)}) AS DECIMAL(38,0))), 0) h FROM {full}")
+  -        fp0 = tuple(q(fp_sql)[0])
+  -        tags0 = {r.name: r.snapshot_id for r in q(f"SELECT name, snapshot_id FROM {full}.refs WHERE type = 'TAG'")}
+  -        f0 = q(f"SELECT count(*) n, coalesce(sum(file_size_in_bytes), 0) b FROM {full}.files")[0]
+  -        snaps = q(f"SELECT snapshot_id, committed_at FROM {full}.snapshots ORDER BY committed_at DESC")
+  -        refd = {r.snapshot_id for r in q(f"SELECT snapshot_id FROM {full}.refs")}
+  -        keep = {s.snapshot_id for s in snaps[:RETAIN_LAST]} | refd
+  -        would_expire = [s for s in snaps if s.committed_at < cut_snap and s.snapshot_id not in keep]
+  -        # an unpartitioned table's files metadata has no `partition` column: it is one group (found in the Step D test, fixed)
+  -        pc = "partition" if "partition" in [f.name for f in spark.table(f"{full}.files").schema.fields] else "spec_id"
+  -        small = q(f"""SELECT count(*) parts, coalesce(sum(n), 0) files FROM (SELECT {pc}, count(*) n FROM {full}.files
+  -                      WHERE file_size_in_bytes < {int(TARGET_FILE_BYTES * 0.75)} GROUP BY {pc} HAVING count(*) >= {MIN_INPUT_FILES})""")[0]
+  -        # files under an older partition spec: default-spec-id from the table's current metadata file (hadoop catalog)
+  -        mdir = os.path.join(config.WAREHOUSE, a.namespace, t, "metadata")
+  -        ver = open(os.path.join(mdir, "version-hint.text")).read().strip()
+  -        spec_now = json.load(open(os.path.join(mdir, f"v{ver}.metadata.json")))["default-spec-id"]
+  -        old_layout = q(f"SELECT count(*) FROM {full}.files WHERE spec_id <> {spec_now}")[0][0]
+  -        compact = old_layout == 0 or a.migrate_layout
+  -        orphans = q(f"CALL {config.CATALOG}.system.remove_orphan_files(table => '{ident}', older_than => TIMESTAMP '{cut_orphan:%Y-%m-%d %H:%M:%S}', dry_run => true)")
+  -        say(f"{t}: {f0.n} data files, {f0.b / 1e6:,.1f} MB, {len(snaps)} snapshots, {len(tags0)} tags; would compact "
+  -            f"{small.files} files in {small.parts} partitions"
+  -            + (f" (SKIPPED: {old_layout} files in an older partition spec would be rewritten; --migrate-layout to allow)" if not compact
+  -               else f" + {old_layout} older-spec files (--migrate-layout)" if old_layout else "")
+  -            + f"; would expire {len(would_expire)} snapshots; orphan files {len(orphans)}"
+  -            + (f" e.g. {orphans[0][0].rsplit('/', 1)[-1]}" if orphans else ""))
+  -        if not a.apply:
+  -            continue
+  -        if compact:
+  -            rw = q(f"""CALL {config.CATALOG}.system.rewrite_data_files(table => '{ident}', strategy => 'binpack',
+  -                       options => map('min-input-files', '{MIN_INPUT_FILES}', 'target-file-size-bytes', '{TARGET_FILE_BYTES}'))""")[0]
+  -            rw_txt = f"compacted {rw.rewritten_data_files_count} -> {rw.added_data_files_count} files"
+  -        else:
+  -            rw_txt = f"compaction skipped ({old_layout} older-spec files kept as they are)"
+  -        rm = q(f"CALL {config.CATALOG}.system.rewrite_manifests(table => '{ident}')")[0]
+  -        ex = q(f"""CALL {config.CATALOG}.system.expire_snapshots(table => '{ident}', older_than => TIMESTAMP '{cut_snap:%Y-%m-%d %H:%M:%S}',
+  -                   retain_last => {RETAIN_LAST})""")[0]
+  -        ro = q(f"CALL {config.CATALOG}.system.remove_orphan_files(table => '{ident}', older_than => TIMESTAMP '{cut_orphan:%Y-%m-%d %H:%M:%S}')")
+  -        # checks
+  -        fp1 = tuple(q(fp_sql)[0])
+  -        tags1 = {r.name: r.snapshot_id for r in q(f"SELECT name, snapshot_id FROM {full}.refs WHERE type = 'TAG'")}
+  -        unreadable = []
+  -        for name in tags1:
+  -            try:
+  -                q(f"SELECT count(*) FROM {full} VERSION AS OF '{name}'")
+  -            except Exception as e:                     # a tag whose files were deleted would fail here
+  -                unreadable.append((name, str(e)[:120]))
+  -        paths = [r[0] for r in q(f"SELECT file_path FROM {full}.files")]
+  -        missing = [p for p in paths if not os.path.exists(p.removeprefix("file:"))]
+  -        f1 = q(f"SELECT count(*) n, coalesce(sum(file_size_in_bytes), 0) b FROM {full}.files")[0]
+  -        cur = q(f"SELECT snapshot_id, operation, summary['run_id'] r FROM {full}.snapshots ORDER BY committed_at DESC LIMIT 1")[0]
+  -        ok = fp0 == fp1 and tags0 == tags1 and not unreadable and not missing
+  -        say(f"{t}: {rw_txt}; manifests "
+  -            f"{rm.rewritten_manifests_count} -> {rm.added_manifests_count}; expired: {ex.deleted_data_files_count} data files, "
+  -            f"{ex.deleted_manifest_files_count} manifests, {ex.deleted_manifest_lists_count} manifest lists; orphans removed {len(ro)}; "
+  -            f"now {f1.n} data files, {f1.b / 1e6:,.1f} MB; newest snapshot {cur.operation} run_id {cur.r}; "
+  -            f"CHECK {'PASS' if ok else 'FAIL'} (data unchanged {fp0 == fp1}, tags unchanged {tags0 == tags1}, "
+  -            f"tags readable {not unreadable}, current files present {not missing})")
+  -        if not ok:
+  -            bad.append((t, unreadable[:2], missing[:2]))
+  -    if a.apply:
+  -        spark.conf.unset("spark.sql.iceberg.snapshot-property.run_id")
+  -    spark.stop()
+  +    try:
+  +        for t in tables:
+  +            full, ident = f"{config.CATALOG}.{a.namespace}.{t}", f"{a.namespace}.{t}"
+  +            cols = [f.name for f in spark.table(full).schema.fields]
+  +            # decimal(38,0): a sum of 64-bit hashes overflows bigint (found in the Step D test, fixed)
+  +            fp_sql = (f"SELECT count(*) n, coalesce(sum(CAST(xxhash64({', '.join('`' + c + '`' for c in cols)}) AS DECIMAL(38,0))), 0) h FROM {full}")
+  +            fp0 = tuple(q(fp_sql)[0])
+  +            tags0 = {r.name: r.snapshot_id for r in q(f"SELECT name, snapshot_id FROM {full}.refs WHERE type = 'TAG'")}
+  +            f0 = q(f"SELECT count(*) n, coalesce(sum(file_size_in_bytes), 0) b FROM {full}.files")[0]
+  +            snaps = q(f"SELECT snapshot_id, committed_at FROM {full}.snapshots ORDER BY committed_at DESC")
+  +            refd = {r.snapshot_id for r in q(f"SELECT snapshot_id FROM {full}.refs")}
+  +            keep = {s.snapshot_id for s in snaps[:RETAIN_LAST]} | refd
+  +            would_expire = [s for s in snaps if s.committed_at < cut_snap and s.snapshot_id not in keep]
+  +            # an unpartitioned table's files metadata has no `partition` column: it is one group (found in the Step D test, fixed)
+  +            pc = "partition" if "partition" in [f.name for f in spark.table(f"{full}.files").schema.fields] else "spec_id"
+  +            small = q(f"""SELECT count(*) parts, coalesce(sum(n), 0) files FROM (SELECT {pc}, count(*) n FROM {full}.files
+  +                          WHERE file_size_in_bytes < {int(TARGET_FILE_BYTES * 0.75)} GROUP BY {pc} HAVING count(*) >= {MIN_INPUT_FILES})""")[0]
+  +            # files under an older partition spec: default-spec-id from the table's current metadata file (hadoop catalog)
+  +            mdir = os.path.join(config.WAREHOUSE, a.namespace, t, "metadata")
+  +            ver = open(os.path.join(mdir, "version-hint.text")).read().strip()
+  +            spec_now = json.load(open(os.path.join(mdir, f"v{ver}.metadata.json")))["default-spec-id"]
+  +            old_layout = q(f"SELECT count(*) FROM {full}.files WHERE spec_id <> {spec_now}")[0][0]
+  +            compact = old_layout == 0 or a.migrate_layout
+  +            orphans = q(f"CALL {config.CATALOG}.system.remove_orphan_files(table => '{ident}', older_than => TIMESTAMP '{cut_orphan:%Y-%m-%d %H:%M:%S}', dry_run => true)")
+  +            say(f"{t}: {f0.n} data files, {f0.b / 1e6:,.1f} MB, {len(snaps)} snapshots, {len(tags0)} tags; would compact "
+  +                f"{small.files} files in {small.parts} partitions"
+  +                + (f" (SKIPPED: {old_layout} files in an older partition spec would be rewritten; --migrate-layout to allow)" if not compact
+  +                   else f" + {old_layout} older-spec files (--migrate-layout)" if old_layout else "")
+  +                + f"; would expire {len(would_expire)} snapshots; orphan files {len(orphans)}"
+  +                + (f" e.g. {orphans[0][0].rsplit('/', 1)[-1]}" if orphans else ""))
+  +            if not a.apply:
+  +                continue
+  +            if compact:
+  +                rw = q(f"""CALL {config.CATALOG}.system.rewrite_data_files(table => '{ident}', strategy => 'binpack',
+  +                           options => map('min-input-files', '{MIN_INPUT_FILES}', 'target-file-size-bytes', '{TARGET_FILE_BYTES}'))""")[0]
+  +                rw_txt = f"compacted {rw.rewritten_data_files_count} -> {rw.added_data_files_count} files"
+  +            else:
+  +                rw_txt = f"compaction skipped ({old_layout} older-spec files kept as they are)"
+  +            rm = q(f"CALL {config.CATALOG}.system.rewrite_manifests(table => '{ident}')")[0]
+  +            ex = q(f"""CALL {config.CATALOG}.system.expire_snapshots(table => '{ident}', older_than => TIMESTAMP '{cut_snap:%Y-%m-%d %H:%M:%S}',
+  +                       retain_last => {RETAIN_LAST})""")[0]
+  +            ro = q(f"CALL {config.CATALOG}.system.remove_orphan_files(table => '{ident}', older_than => TIMESTAMP '{cut_orphan:%Y-%m-%d %H:%M:%S}')")
+  +            # checks
+  +            fp1 = tuple(q(fp_sql)[0])
+  +            tags1 = {r.name: r.snapshot_id for r in q(f"SELECT name, snapshot_id FROM {full}.refs WHERE type = 'TAG'")}
+  +            unreadable = []
+  +            for name in tags1:
+  +                try:
+  +                    q(f"SELECT count(*) FROM {full} VERSION AS OF '{name}'")
+  +                except Exception as e:                     # a tag whose files were deleted would fail here
+  +                    unreadable.append((name, str(e)[:120]))
+  +            paths = [r[0] for r in q(f"SELECT file_path FROM {full}.files")]
+  +            missing = [p for p in paths if not os.path.exists(p.removeprefix("file:"))]
+  +            f1 = q(f"SELECT count(*) n, coalesce(sum(file_size_in_bytes), 0) b FROM {full}.files")[0]
+  +            cur = q(f"SELECT snapshot_id, operation, summary['run_id'] r FROM {full}.snapshots ORDER BY committed_at DESC LIMIT 1")[0]
+  +            ok = fp0 == fp1 and tags0 == tags1 and not unreadable and not missing
+  +            say(f"{t}: {rw_txt}; manifests "
+  +                f"{rm.rewritten_manifests_count} -> {rm.added_manifests_count}; expired: {ex.deleted_data_files_count} data files, "
+  +                f"{ex.deleted_manifest_files_count} manifests, {ex.deleted_manifest_lists_count} manifest lists; orphans removed {len(ro)}; "
+  +                f"now {f1.n} data files, {f1.b / 1e6:,.1f} MB; newest snapshot {cur.operation} run_id {cur.r}; "
+  +                f"CHECK {'PASS' if ok else 'FAIL'} (data unchanged {fp0 == fp1}, tags unchanged {tags0 == tags1}, "
+  +                f"tags readable {not unreadable}, current files present {not missing})")
+  +            if not ok:
+  +                bad.append((t, unreadable[:2], missing[:2]))
+  +                # stop here: expiry and orphan removal are permanent, so no further table is touched after a failed check
+  +                left = tables[tables.index(t) + 1:]
+  +                say(f"{t}: CHECK FAILED: stopping; {len(left)} table(s) not maintained: {left}")
+  +                break
+  +    finally:                         # also on an error: never leave the run_id property set or Spark running
+  +        if a.apply:
+  +            spark.conf.unset("spark.sql.iceberg.snapshot-property.run_id")
+  +        spark.stop()
+       if bad:
+           say(f"STOP (exit {EXIT_CHECK}): checks failed {bad}")
+           return EXIT_CHECK
+
+==== 3. Test T1 (F4): manifest missing
+  Harness: imports pipeline.py unchanged, points the dev manifest at a path that does not exist, calls main(--stage all --dataset dev
+  --namespace probe). Expected: exit 10 before anything is read or written.
+  metadata files before: 25
+  [launch] LOCK ACQUIRED run=r20261216T163708Z-431d93 origin=terminal job=no_manifest.py
+  [launch] job session 899753 (leader pid 899753); log /home/jovyan/lake/logs/r20261216T163708Z-431d93.log; record /home/jovyan/lake/logs/r20261216T163708Z-431d93.json
+  WARNING: Using incubator modules: jdk.incubator.vector
+  26/12/16 16:37:14 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+  [kk self-check] PASS: run r20261216T163708Z-431d93; lock held by ancestor(s) [(899753, 'java'), (899752, 'python')]
+  [pipeline] STOP (exit 10): no checksum manifest for dataset dev (/tmp/kk_96/does_not_exist_sha256.txt): nothing was read or written
+  [launch] RELEASED run=r20261216T163708Z-431d93: failed (job exit 10); exit 10
+  launcher exit 10
+  metadata files after: 25
+  RESULT PASS: exit 10; lake.probe table metadata files 25 before and after (nothing written).
+
+==== 4. Test T2: full rebuild of the development copy on the fixed code
+  launch.py pipeline.py --stage all --dataset dev --namespace probe
+  [launch] LOCK ACQUIRED run=r20261216T163725Z-213320 origin=terminal job=pipeline.py
+  [pipeline] reference: all checks passed before writing: {'products': 1200, 'promotions': 74}
+  [pipeline] replaced lake.probe.products: 1200 rows, snapshot 84655816686971756
+  [pipeline] replaced lake.probe.promotions: 74 rows, snapshot 7037071562320021458
+  [pipeline] orders: all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+  [pipeline] replaced lake.probe.order_line_exports: 106023 rows, snapshot 6506417119096208576
+  [pipeline] replaced lake.probe.order_lines: 101727 rows (uncorrected), snapshot 2983831092854796062
+  [pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 347238028989444852
+  [pipeline] events: all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996) [events counts expected; verified against the written snapshot after the write]
+  [pipeline] replaced lake.probe.events: 2156831 rows, snapshot 1410566218751239204
+  [pipeline] promotion_performance: all checks passed before writing: 74 promotions; coded lines 6427 = attributed 6204 + outside window or scope 0 + not a calendar promotion 223; promotion net 7595703.67; baseline quality {'full': 74}
+  [pipeline] replaced lake.probe.promotion_performance: 74 rows, snapshot 3856672640228178025
+  [pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; raw = correction_list: 35 = 35 OK; correction_list = applied + duplicate + unmatched: 35 = 28 + 2 + 5 OK; raw = events + rejected: 2165073 = 2156831 + 8242 + 0 + 0 OK; promotions = promotion_performance: 74 = 74 OK; coded order lines = attributed + outside window or scope + not a calendar promotion: 6427 = 6204 + 0 + 223 OK; snapshot 6971347278974529126
+  [launch] RELEASED run=r20261216T163725Z-213320: succeeded; exit 0
+  launcher exit 0
+  RESULT PASS: exit 0, every pre-write check and every reconciliation equation passed; figures equal the earlier dev builds
+  (74 promotions, 6,427 = 6,204 + 0 + 223 coded lines, promotion net 7,595,703.67).
+
+==== 5. Test T3 (F3, and month = rebuild): month 2025-12
+  FP products: rows 1,200 fingerprint -219087734896992 | main 84655816686971756 newest 84655816686971756
+  FP promotions: rows 74 fingerprint -159393089133468 | main 7037071562320021458 newest 7037071562320021458
+  FP correction_list: rows 35 fingerprint -179721525603623 | main 347238028989444852 newest 347238028989444852
+  FP order_line_exports: rows 106,023 fingerprint 2192755400692941 | main 6506417119096208576 newest 6506417119096208576
+  FP order_lines: rows 101,727 fingerprint 1237330935446402 | main 7437889473342128216 newest 7437889473342128216
+  FP rejected_rows: rows 8,249 fingerprint 4445587054283559 | main 3240511092631365609 newest 3240511092631365609
+  FP events: rows 2,156,831 fingerprint -464711670772582 | main 1410566218751239204 newest 1410566218751239204
+  FP promotion_performance: rows 74 fingerprint -144510103277197 | main 3856672640228178025 newest 3856672640228178025
+  PP inputs recorded on the newest promotion_performance snapshot: {'kk.events_snapshot_id': '1410566218751239204', 'kk.order_lines_snapshot_id': '7437889473342128216', 'run_id': 'r20261216T163725Z-213320', 'kk.promotions_snapshot_id': '7037071562320021458'}
+  == MONTH
+  launcher exit 0
+  [pipeline] orders 2025-12: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0, 'clock_corrected': 27286, 'without_category': 0}; month slice: raw 6523 = exports 6523 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+  [pipeline] orders: all checks passed before writing: raw 6523 (25 files) = exports 6523 + rejected 0 {}; exports 6523 = order_lines 6523 + superseded 0; clock_correction=on: 2843 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+  [pipeline] STAGE RESULT orders: {"raw_rows": 6523, "files": 25, "exports": 6523, "order_lines": 6523, "month": "2025-12", "corrections_applied_in_month": 0, "superseded": 0, "rejected": {}, "clock_corrected_copies": 2843, "clock_end_guard": {"lines": 0, "copies": 0, "corrected_export_2026-05-02": 0, "kept_export_2026-06-02": 0}, "lines_without_category": 0, "kk.products_snapshot_id": 84655816686971756, "kk.catalogue_sha256": "698946d2e755935f", "kk.clock_correction": "on", "kk.clock_window": "[2025-03-01 00:00:00, 2026-05-01 00:00:00) app -1h", "
+  [pipeline] events: all checks passed before writing: raw 136291 {'new': 136291} = events 136291 + rejected 0 {}; events without category 8321 (of which product_id null 8321) [events counts expected; verified against the written snapshot after the write]
+  [pipeline] promotion_performance: all checks passed before writing: 74 promotions; coded lines 6427 = attributed 6204 + outside window or scope 0 + not a calendar promotion 223; promotion net 7595703.67; baseline quality {'full': 74}
+  [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+  [launch] RELEASED run=r20261216T164954Z-7b4cd8: succeeded; exit 0
+  == FP after
+  FP products: rows 1,200 fingerprint -219087734896992 | main 84655816686971756 newest 84655816686971756
+  FP promotions: rows 74 fingerprint -159393089133468 | main 7037071562320021458 newest 7037071562320021458
+  FP correction_list: rows 35 fingerprint 6491465409138189 | main 4322832902542466767 newest 4322832902542466767
+  FP order_line_exports: rows 106,023 fingerprint 2534770545186107 | main 6075086338856578213 newest 6075086338856578213
+  FP order_lines: rows 101,727 fingerprint 1196629791342511 | main 5620518931523045006 newest 5620518931523045006
+  FP rejected_rows: rows 8,249 fingerprint 4561477060518636 | main 8366636304115201566 newest 8366636304115201566
+  FP events: rows 2,156,831 fingerprint -345393481085025 | main 3922663728499875771 newest 3922663728499875771
+  FP promotion_performance: rows 74 fingerprint -193039758239014 | main 1156144068560366414 newest 1156144068560366414
+  PP inputs recorded on the newest promotion_performance snapshot: {'kk.events_snapshot_id': '3922663728499875771', 'kk.order_lines_snapshot_id': '5620518931523045006', 'run_id': 'r20261216T164954Z-7b4cd8', 'kk.promotions_snapshot_id': '7037071562320021458'}
+  Fingerprints change only through the per-row run-id columns (_run_id / run_id): the month's rows are rewritten by a new run.
+  Content compared with the version before the month run, run-id columns excluded, EXCEPT ALL both ways:
+  CMP correction_list: 35 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+  CMP order_line_exports: 106,023 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+  CMP order_lines: 101,727 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+  CMP rejected_rows: 8,249 rows; before-not-now 0, now-not-before 0; excluded ['run_id']: PASS
+  CMP events: 2,156,831 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+  CMP promotion_performance: 74 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+  CMP RESULT PASS
+  RESULT PASS: the month result now reports the month's own counts (2,843 corrected copies, 0 lines without category; whole
+  history 27,286 / 0 in "all months checked"); every table's content is unchanged by the month run.
+
+==== 6. Test T4 (F1): a rolled-back input
+  Set-up (through the launcher, lake.probe only): a same-content overwrite of lake.probe.promotions, then rollback_to_snapshot to
+  the snapshot before it, so the newest committed snapshot (6268...) is not the current one (7037...). Then a month run, which
+  reads promotions without rewriting it. Expected: the snapshot recorded as read is the current one.
+  [rollback] start: main 7037071562320021458
+  [rollback] after a same-content overwrite: main 6268007334348817028, newest 6268007334348817028
+  	at org.apache.spark.sql.errors.QueryExecutionErrors$.catalogNotFoundError(QueryExecutionErrors.scala:1866)
+  	at org.apache.spark.sql.execution.QueryExecution$.withInternalError(QueryExecution.scala:717)
+  [rollback] after rollback to 7037071562320021458: main 7037071562320021458, newest 6268007334348817028; newest != current: True
+  [launch] RELEASED run=r20261216T165825Z-0a520c: succeeded; exit 0
+  == MONTH 2026-02
+  launcher exit 0
+  [pipeline] promotion_performance 2026-02: 4 affected promotion(s) ['FS2601C', 'FS2602A', 'FS2602B', 'FS2602C']; the other 70 recomputed and identical to the stored rows (proved before writing)
+  [launch] RELEASED run=r20261216T165855Z-88e573: succeeded; exit 0
+  FP promotions: rows 74 fingerprint -159393089133468 | main 7037071562320021458 newest 6268007334348817028
+  PP inputs recorded on the newest promotion_performance snapshot: {'kk.events_snapshot_id': '90657164934521204', 'kk.order_lines_snapshot_id': '8629258496435845882', 'run_id': 'r20261216T165855Z-88e573', 'kk.promotions_snapshot_id': '7037071562320021458'}
+  The stack trace in the set-up is a WARN from the test script's rollback call (Iceberg first tried "probe" as a catalog name,
+  then resolved the table); the rollback took effect, as the "after rollback" line shows.
+  RESULT PASS: kk.promotions_snapshot_id = 7037071562320021458 (current), not 6268007334348817028 (newest). The code before the
+  fix would have read 6268007334348817028.
+
+==== 7. Test T5 (F2): a failed maintenance check
+  Harness: runs maintain.py unchanged, with the post-maintenance fingerprint of the FIRST table falsified (+1 row) so its check
+  fails. launch.py m_fail.py --namespace probe --apply --tables products,promotions,correction_list
+  products metadata files before: 3
+  promotions metadata files before: 5
+  correction_list metadata files before: 5
+  launcher exit 11
+  [maintain] run r20261216T170421Z-0c78c9: APPLY on lake.probe, 3 tables; expire snapshots before 2026-12-09 17:04 (keep newest 5 and all tagged); orphan files older than 2026-12-13 17:04; compaction: partitions with >= 5 files under 128 MB
+  [maintain] products: 1 data files, 0.0 MB, 2 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [m_fail] falsifying the post-maintenance fingerprint of products: (1200, Decimal('-219087734896992000971')) -> rows + 1
+  [maintain] products: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK FAIL (data unchanged False, tags unchanged True, tags readable True, current files present True)
+  [maintain] products: CHECK FAILED: stopping; 2 table(s) not maintained: ['promotions', 'correction_list']
+  [maintain] STOP (exit 11): checks failed [('products', [], [])]
+  [launch] RELEASED run=r20261216T170421Z-0c78c9: failed (job exit 11); exit 11
+  products metadata files after: 4
+  promotions metadata files after: 5
+  correction_list metadata files after: 5
+  RESULT PASS: exit 11; products was maintained and failed its check; promotions and correction_list were not touched (metadata
+  files 5 -> 5).
+  Not tested: the clean-up after an unexpected exception (the try/finally path).
+
+==== 8. Test T6: maintenance dry run on the fixed code (normal path)
+  [maintain] run r20261216T170523Z-b04978: DRY RUN (nothing is changed) on lake.probe, 10 tables; expire snapshots before 2026-12-09 17:05 (keep newest 5 and all tagged); orphan files older than 2026-12
+  [maintain] products: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotions: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] correction_list: 32 data files, 0.2 MB, 4 snapshots, 0 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_line_exports: 24 data files, 2.4 MB, 4 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_lines: 24 data files, 3.1 MB, 6 snapshots, 4 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] rejected_rows: 2 data files, 0.3 MB, 8 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] events: 729 data files, 40.1 MB, 4 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotion_performance: 54 data files, 1.1 MB, 4 snapshots, 0 tags; would compact 54 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] pipeline_runs: 12 data files, 0.1 MB, 9 snapshots, 0 tags; would compact 12 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] reconciliation_log: 16 data files, 0.1 MB, 4 snapshots, 0 tags; would compact 16 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] DRY RUN complete: nothing was changed
+  [launch] RELEASED run=r20261216T170523Z-b04978: succeeded; exit 0
+  launcher exit 0
+  LOCK FREE
+    run records marked running: []
+  RESULT PASS.
+
+==== 9. Summary and what it does not cover
+  All six tests PASS on the development copy. The full-history runs and timings in task93-task95 ran on the code BEFORE these
+  fixes (hashes in section 2). None of the four fixes changes what a full rebuild writes: F1 reads the same snapshot whenever no
+  rollback happened (current = newest; T2 confirms the dev figures are unchanged), F3 changes only a month run's reported
+  counts, F4 only adds a stop before reading, and F2 only affects maintenance after a failed check. lake.kk has not been rebuilt
+  on the fixed code.
+
+==== 10. Clean-machine timing run on the fixed code, and full-history equality with lake.kk (2026-12-16/17)
+  Purpose: test whether other load on the Windows host explains the missed runtime targets. Host: Intel i7-10510U laptop
+  processor (4 cores / 8 threads, 1.8 GHz base); with the pipeline idle the host was 73-86 % busy (chat, browsers,
+  editor). Most applications were closed, Windows was set to Best performance, on mains power. One desktop application was reopened
+  once around 17:35 UTC (during the events stage), and the month run overlapped normal use, so the run is "mostly quiet",
+  not fully clean. Spark container limits unchanged (4 CPUs, 6 GB). Both runs: lake.probe, through the launcher, detached
+  script; code = the fixed code (hashes as section 2).
+  == clean-machine run, started 2026-12-16T17:17:54Z
+  code hashes: cb00b0b512dc 61cd896a88fc 440c220be649 cd671b9efc7d 48595b6c45fa
+  lock: LOCK FREE
+  == full start 17:17:55 load 0.13 0.63 1.85
+  == full end 17:52:30 exit 0 wall 2075 s load 4.37 4.20 3.91
+  [launch] LOCK ACQUIRED run=r20261216T171756Z-76e638 origin=terminal job=pipeline.py
+  [pipeline] PIPELINE RESULT {"stage": "all", "month": null, "run_id": "r20261216T171756Z-76e638", "namespace": "probe", "rules": {"cohort": "cohort_1", "catalogue_sha256": "698946d2e755935f2808a801b19f
+  [launch] RELEASED run=r20261216T171756Z-76e638: succeeded; exit 0
+     stage reference 12.9 s
+     stage orders 503.1 s
+     stage events 1132.3 s
+     stage promotion_performance 168.5 s
+  == month start 17:52:30 load 4.37 4.20 3.91
+  == month end 18:02:40 exit 0 wall 610 s load 5.50 4.42 4.08
+  [launch] LOCK ACQUIRED run=r20261216T175231Z-5ddff0 origin=terminal job=pipeline.py
+  [pipeline] PIPELINE RESULT {"stage": "month", "month": "2025-12", "run_id": "r20261216T175231Z-5ddff0", "namespace": "probe", "rules": {"cohort": "cohort_1", "month": "2025-12", "month_window": {"lega
+  [launch] RELEASED run=r20261216T175231Z-5ddff0: succeeded; exit 0
+     stage orders 346.2 s
+     stage events 75.8 s
+     stage promotion_performance 148.9 s
+  == finished 2026-12-16T18:02:40Z
+  Load average (1 min) in the Spark VM, sampled every 60 s: min 0.13, max 4.96 (45 samples).
+---- Equality with lake.kk (x_check.py from task95_output.txt section 3, read-only; reference run K4 r20261216T104629Z-365e7e).
+  Run after the month run, so it also covers "a month run equals the full rebuild" at full scale.
+  PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+  PASS stage result events: equal to reference run r20261216T104629Z-365e7e
+  PASS stage result orders: equal to reference run r20261216T104629Z-365e7e
+  PASS stage result promotion_performance: equal to reference run r20261216T104629Z-365e7e
+  PASS stage result reference: equal to reference run r20261216T104629Z-365e7e
+  PASS products: whole table 1,200 rows, diff 0+0 vs lake.kk (run ids excluded)
+  PASS promotions: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+  PASS correction_list: whole table 1,891 rows, diff 0+0 vs lake.kk (run ids excluded)
+  PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs lake.kk (run ids excluded)
+  PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs lake.kk (run ids excluded)
+  PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs lake.kk (run ids excluded)
+  PASS events: fingerprint (732 days, 107,493,893 rows) equal to lake.kk: True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+  LAYOUT events: 732 files, 1,787.4 MB, 732 partitions
+  LAYOUT order_lines: 24 files, 137.9 MB, 24 partitions
+  LAYOUT rejected_rows: 2 files, 16.7 MB, 2 partitions
+  LAYOUT promotion_performance: 54 files, 1.1 MB, 1 partitions
+  RESULT PASS
+---- Result
+  Full rebuild: exit 0, 2,075 s (34.6 min): within the range of the other full-history runs on the current code (1,739-2,155 s, four runs), not faster.
+  So host load is not what separates this pipeline from the 20-minute target on this machine.
+  Month 2025-12: exit 0, 610 s (10.2 min): the fastest month run measured (earlier 632-761 s), still far above 3 minutes.
+  The fixed code writes the same data as lake.kk on the full history: every table equal (run ids excluded) and events equal
+  by fingerprint (fingerprint equivalence, not a row-by-row proof). This closes the limitation in section 9 ("lake.kk has not
+  been rebuilt on the fixed code"): the fixed code has now rebuilt the full history, into lake.probe, with identical output.
+
+==== 11. Finance's corrections before and after, by time travel on lake.kk at full scale (2026-12-17, read-only)
+  The corrections are applied by one MERGE after the uncorrected order_lines is tagged pre_corrections_<run_id> (ADR-001).
+  This query reads lake.kk.order_lines twice: at the newest such tag in the table's current history (run K4) and at the
+  current snapshot, then compares them row by row. Nothing was written. Source as executed:
+  | """Read-only: Finance's corrections before/after on lake.kk.order_lines by time travel (tag pre_corrections_<run> vs current)."""
+  | import sys
+  | sys.path.insert(0, "/home/jovyan/work/jobs")
+  | from kk.spark import get_spark
+  | s = get_spark("kk-98-timetravel")
+  | q = lambda x: s.sql(x).collect()
+  | T = "lake.kk.order_lines"
+  | tags = q(f"SELECT name, snapshot_id FROM {T}.refs WHERE type = 'TAG' AND name LIKE 'pre_corrections_%'")
+  | cur = q(f"SELECT snapshot_id FROM {T}.refs WHERE name = 'main'")[0][0]
+  | anc = {r[0] for r in q(f"SELECT snapshot_id FROM {T}.history WHERE is_current_ancestor")}
+  | made = {r[0]: r[1] for r in q(f"SELECT snapshot_id, made_current_at FROM {T}.history")}
+  | print(f"current snapshot {cur}; pre_corrections tags: {len(tags)}")
+  | live = sorted([t for t in tags if t[1] in anc], key=lambda t: made.get(t[1]))
+  | for t in live: print(f"  tag {t[0]} -> {t[1]} (ancestor of current, made current {made.get(t[1])})")
+  | tag, tsnap = live[-1]
+  | print(f"USING the newest tag in the current history: {tag}")
+  | print(f"commits between tag and current: {[ (r[0], r[1]) for r in q(f'SELECT s.snapshot_id, s.operation FROM {T}.snapshots s JOIN {T}.history h ON s.snapshot_id = h.snapshot_id WHERE h.is_current_ancestor AND h.made_current_at > (SELECT made_current_at FROM {T}.history WHERE snapshot_id = {tsnap}) ORDER BY h.made_current_at')]}")
+  | agg = ("count(*) lines, count_if(is_corrected) corrected, sum(gross_ghs) gross, sum(discount_ghs) discount, sum(net_ghs) net")
+  | for label, src in (("BEFORE (tag)", f"{T} VERSION AS OF '{tag}'"), ("AFTER (current)", T)):
+  |     r = q(f"SELECT {agg} FROM {src}")[0]
+  |     print(f"{label} whole history: lines {r.lines:,}, corrected {r.corrected:,}, gross {r.gross:,}, discount {r.discount:,}, net {r.net:,}")
+  | for label, src in (("BEFORE (tag)", f"{T} VERSION AS OF '{tag}'"), ("AFTER (current)", T)):
+  |     r = q(f"SELECT {agg} FROM {src} WHERE promo_code = 'FS2603A'")[0]
+  |     print(f"{label} FS2603A: lines {r.lines:,}, corrected {r.corrected:,}, gross {r.gross:,}, discount {r.discount:,}, net {r.net:,}")
+  | d = q(f"""SELECT count(*) changed, sum(a.net_ghs - b.net_ghs) net_delta, sum(b.discount_ghs - a.discount_ghs) discount_delta,
+  |            count(DISTINCT b.order_id) orders, collect_set(b.promo_code) codes, collect_set(b.channel) channels
+  |           FROM {T} VERSION AS OF '{tag}' a JOIN {T} b ON a.order_id = b.order_id AND a.line_no = b.line_no
+  |           WHERE a.net_ghs <> b.net_ghs OR a.discount_ghs <> b.discount_ghs""")[0]
+  | print(f"CHANGED LINES (row by row, tag vs current): {d.changed:,} lines in {d.orders:,} orders; net lower by {d.net_delta:,}; discount higher by {d.discount_delta:,}; promo codes {sorted(d.codes)}; channels {sorted(d.channels)}")
+  | r = q(f"""SELECT b.status, count(*) n, sum(a.net_ghs - b.net_ghs) delta FROM {T} VERSION AS OF '{tag}' a JOIN {T} b USING (order_id, line_no)
+  |           WHERE a.net_ghs <> b.net_ghs GROUP BY b.status ORDER BY b.status""")
+  | for x in r: print(f"  by status: {x.status}: {x.n:,} lines, net lower by {x.delta:,}")
+  | s.stop()
+  Output:
+  current snapshot 2151989286947741850; pre_corrections tags: 14
+    tag pre_corrections_r20261214T173141Z-37d4dd -> 8130679145810283837 (ancestor of current, made current 2026-12-14 17:33:39.392000)
+    tag pre_corrections_r20261214T174201Z-1a529d -> 7952206899319983952 (ancestor of current, made current 2026-12-14 17:43:48.797000)
+    tag pre_corrections_r20261214T183020Z-750731 -> 4952575053571831325 (ancestor of current, made current 2026-12-14 18:31:57.743000)
+    tag pre_corrections_r20261215T090627Z-5c6dc5 -> 770974080221584511 (ancestor of current, made current 2026-12-15 09:13:01.425000)
+    tag pre_corrections_r20261216T022519Z-055be7 -> 6882495305041314061 (ancestor of current, made current 2026-12-16 02:31:53.414000)
+    tag pre_corrections_r20261216T033850Z-8027d0 -> 1318087509055809977 (ancestor of current, made current 2026-12-16 03:44:40.850000)
+    tag pre_corrections_r20261216T035549Z-9dfb65 -> 5433005964065298932 (ancestor of current, made current 2026-12-16 04:00:31.557000)
+    tag pre_corrections_r20261216T041024Z-717cdd -> 6443226153779126946 (ancestor of current, made current 2026-12-16 04:14:45.468000)
+    tag pre_corrections_r20261216T042458Z-2bced2 -> 7091563587970152748 (ancestor of current, made current 2026-12-16 04:30:00.921000)
+    tag pre_corrections_r20261216T052549Z-246045 -> 8157847465474663260 (ancestor of current, made current 2026-12-16 05:30:20.406000)
+    tag pre_corrections_r20261216T083110Z-e04b20 -> 3809391620597262475 (ancestor of current, made current 2026-12-16 08:35:43.501000)
+    tag pre_corrections_r20261216T101108Z-6d449f -> 4113909348704902031 (ancestor of current, made current 2026-12-16 10:16:00.480000)
+    tag pre_corrections_r20261216T103046Z-21310c -> 4206328564972689259 (ancestor of current, made current 2026-12-16 10:35:27.427000)
+    tag pre_corrections_r20261216T104629Z-365e7e -> 3598546823853258317 (ancestor of current, made current 2026-12-16 10:53:29.872000)
+  USING the newest tag in the current history: pre_corrections_r20261216T104629Z-365e7e
+  commits between tag and current: [(2151989286947741850, 'overwrite')]
+  BEFORE (tag) whole history: lines 5,089,479, corrected 0, gross 6,472,568,468.37, discount 113,329,123.69, net 6,359,239,344.68
+  AFTER (current) whole history: lines 5,089,479, corrected 1,884, gross 6,472,568,468.37, discount 113,676,706.20, net 6,358,891,762.17
+  BEFORE (tag) FS2603A: lines 4,378, corrected 0, gross 2,712,646.83, discount 330,590.75, net 2,382,056.08
+  AFTER (current) FS2603A: lines 4,378, corrected 1,884, gross 2,712,646.83, discount 678,173.26, net 2,034,473.57
+  CHANGED LINES (row by row, tag vs current): 1,884 lines in 1,188 orders; net lower by 347,582.51; discount higher by 347,582.51; promo codes ['FS2603A']; channels ['app']
+    by status: cancelled: 116 lines, net lower by 10,542.95
+    by status: delivered: 1,693 lines, net lower by 307,125.81
+    by status: returned: 75 lines, net lower by 29,913.75
+  RESULT: the time-travel figures equal data_findings.md F-09 and F-12 and the memo: 1,884 lines in 1,188 orders, all FS2603A,
+  all app; net lower by 347,582.51 (delivered 307,125.81; cancelled and returned 40,456.70); whole-history net
+  6,359,239,344.68 before, 6,358,891,762.17 after. The two versions are one commit apart (the corrections' MERGE).
+
+==== 12. Code hygiene tidy-up (second sloppiness review, 2026-12-17): what changed, and proof that results did not
+  Scope: comments and docstrings (work-diary wording and plan codes replaced by plain reasons; a key in pipeline.py's
+  docstring for the labels kept in stored rule text), imports moved to the top (pyspark stays inside the functions in
+  pipeline.py and kk/spark.py: plain python in the container has no pyspark, and a direct run must reach the
+  self-check), files closed with 'with', assert replaced by explicit errors, lambdas replaced by functions, named
+  constants for magic numbers, one helper for the newest-snapshot query, dead code removed (spark.lock_is_held; the
+  pipeline's copy of schemas.curated_ddl), docstrings for the main functions, and the month gate now stops (exit 10)
+  if the selected files have no manifest checksums instead of reporting them as checked. Stored rule text
+  (pipeline_runs.rules, promotion_performance rule columns) was left byte-identical. pipeline.py was kept as one file.
+  Static proof: with docstrings blanked, the parsed code of every job file was identical after the comment pass apart
+  from 9 stop-message strings, the --month help text and the two self-test app names; the import moves were proven
+  equal with imports removed; no undefined names or unused imports (symtable check).
+  Code hashes (first 16 hex characters), before -> after:
+    jobs/pipeline.py                         cb00b0b512dcaabe -> af28153b8cc46989  (401 lines changed)
+    jobs/maintain.py                         6b8796e61cf05ece -> fd9cbd6a4fe7af59  (75 lines changed)
+    jobs/launch.py                           61cd896a88fcde18 -> 1aced5b12c439b78  (69 lines changed)
+    jobs/check_raw_schemas.py                87735f0ff1791d5d -> 0db9797530c48eb1  (41 lines changed)
+    jobs/kk/config.py                        440c220be649a533 -> 9470f2281c0711a0  (32 lines changed)
+    jobs/kk/schemas.py                       cd671b9efc7d5b3f -> 7dc17e54a5e4a11b  (26 lines changed)
+    jobs/kk/spark.py                         48595b6c45fab767 -> 50a552382a149b07  (108 lines changed)
+    notebooks/profile_dev.py                 5f1be361c5444b4e -> fb0a406ff14ba042  (5 lines changed)
+    notebooks/profile_reference_dev.py       7789f49e4e039489 -> 3218fdf473b8873c  (2 lines changed)
+    notebooks/review_decisions_dev.py        4165b029c0acedbe -> 541cc8503bdfc0e5  (2 lines changed)
+    evidence/probe_w4_orchestrator.py        abcb23e12fa3c7a0 -> 5591c5c89daccc4f  (7 lines changed)
+  Re-test, lake.probe only (lake.kk not written), 2026-12-17 08:29-08:49 UTC, harness run_all.sh (temporary):
+    ==== 0 lock (08:29:58 UTC)
+    LOCK FREE
+    ==== A old code (pre-tidy backup): dev full rebuild into lake.probe (08:29:59 UTC)
+    OK: A exit 0
+    ==== B new code: dev full rebuild into lake.probe (08:36:04 UTC)
+    OK: B exit 0
+    B run r20261217T083604Z-bd7948
+    CMP products: 1,200 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP promotions: 74 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP correction_list: 35 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP order_line_exports: 106,023 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP order_lines: 101,727 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP rejected_rows: 8,249 rows; before-not-now 0, now-not-before 0; excluded ['run_id']: PASS
+    CMP events: 2,156,831 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP promotion_performance: 74 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP RESULT PASS
+    LOG reconciliation_log: 31 rows (A) vs 31 rows (B); A-not-B 0, B-not-A 0; unbalanced in B 0: PASS
+    LOG pipeline_runs rules (stored rule text): A 1 succeeded row, B 1; identical: PASS
+    ==== M new code: month 2025-12 (dev) in lake.probe (08:43:00 UTC)
+    OK: M exit 0
+    CMP products: 1,200 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP promotions: 74 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP correction_list: 35 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP order_line_exports: 106,023 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP order_lines: 101,727 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP rejected_rows: 8,249 rows; before-not-now 0, now-not-before 0; excluded ['run_id']: PASS
+    CMP events: 2,156,831 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP promotion_performance: 74 rows; before-not-now 0, now-not-before 0; excluded ['_run_id']: PASS
+    CMP RESULT PASS
+    ==== D maintenance dry run on lake.probe (08:46:30 UTC)
+    OK: D exit 0
+    [maintain] DRY RUN complete: nothing was changed
+    ==== N missing manifest (expect 10, lake.probe unchanged) (08:47:41 UTC)
+    OK: N exit 10
+    probe metadata files 868 -> 868
+    [pipeline] STOP (exit 10): no checksum manifest for dataset dev (/tmp/kk_99/does_not_exist_sha256.txt): nothing was read or written
+    ==== U month-gate stop without checksums (08:47:45 UTC)
+    [pipeline] run unit: month 2025-12: raw-schema gate on the 1 selected files ...
+    UNIT month_gate without manifest checksums: StageStop code 10: month 2025-12: no manifest checksums for the selected files: nothing was read or written: PASS
+    ==== S direct run without the launcher (expect 77) (08:47:45 UTC)
+    OK: S exit 77
+    [kk self-check] REFUSED: no launcher run id/token in the environment. Write jobs must be started with jobs/launch.py. No Spark session was created.
+    ==== G raw-schema gate command line on dev (08:47:46 UTC)
+    OK: G exit 0
+    RESULT PASS
+    ==== T Spark self-tests (read-only; the negative test writes only /tmp copies) (08:48:01 UTC)
+    OK: T1 exit 0
+    OK: T2 exit 0
+    4
+    ==== X operator stop of a running job (08:48:37 UTC)
+    LOCK HELD
+    OK: X-dry exit 0
+    dry run: nothing signalled. Repeat with --yes to stop this session (TERM, then KILL).
+    OK: X-stop exit 0
+    [launch] RELEASED run=r20261217T084838Z-8849a3: failed (job exit 143, a reserved code; launcher returns 71); exit 71
+    LOCK FREE
+    ==== R raw dev files unchanged (08:49:08 UTC)
+    raw dev: all OK
+    ==== DONE (08:49:09 UTC)
+    Self-tests: SELF-TEST PASS; NEGATIVE SELF-TEST PASS (every planted discrepancy caught, nothing else reported).
+    The stopped sleeper is recorded as in the earlier stop test (task93_output.txt line 56): job exit 143 -> launcher 71.
+  RESULT PASS: the old code (pre-tidy backup) and the new code built identical tables from the dev history
+  (8 tables, run-id columns excluded), the same 31 reconciliation rows (all balanced) and identical stored rules;
+  the month run, the stops (10, 77), the gate, maintenance dry run, self-tests and operator stop behave as before.
+  Full-history rebuild on the tidied code (2026-12-17, lake.probe, run r20261217T085505Z-a57558, code af28153b8cc46989):
+    start 08:55:04 UTC; code: af28153b8cc46989
+    rebuild exit 0 run r20261217T085505Z-a57558 end 09:25:37 UTC
+    STAGE RESULT reference seconds: 8.1
+    STAGE RESULT orders seconds: 343.4
+    STAGE RESULT events seconds: 1189.2
+    STAGE RESULT promotion_performance seconds: 161.2
+    PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+    PASS stage result events: equal to reference run r20261216T104629Z-365e7e
+    PASS stage result orders: equal to reference run r20261216T104629Z-365e7e
+    PASS stage result promotion_performance: equal to reference run r20261216T104629Z-365e7e
+    PASS stage result reference: equal to reference run r20261216T104629Z-365e7e
+    PASS products: whole table 1,200 rows, diff 0+0 vs lake.kk (run ids excluded)
+    PASS promotions: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+    PASS correction_list: whole table 1,891 rows, diff 0+0 vs lake.kk (run ids excluded)
+    PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs lake.kk (run ids excluded)
+    PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs lake.kk (run ids excluded)
+    PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs lake.kk (run ids excluded)
+    PASS events: fingerprint (732 days, 107,493,893 rows) equal to lake.kk: True
+    PASS promotion_performance: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+    RESULT PASS
+    LOCK FREE
+    Wall clock 08:55:05-09:25:37 UTC = 1,832 s (30.5 min), inside the 29.0-35.9 min range of earlier current-code runs.
+  RESULT PASS at full scale: the tidied code builds the same history as lake.kk (every table, run ids excluded).
+
+==== 13. Orders-step rewrite (2026-12-19): equality with the earlier code, stop checks, full-scale timing
+  Change (jobs/pipeline.py, build_orders and check_corrections only): the raw exports are read once and the typed columns
+  are kept on disk; all per-line stop checks come from one windowed pass; raw_payload is built only for rejected rows;
+  check_corrections compares the two snapshots with one full outer join. One pre-write count (distinct order lines =
+  order_lines rows) was removed: row_number()=1 per line guarantees it, and the post-write read-back still accounts for
+  every history row (order_line_exports = order_lines + superseded).
+  Dev data, earlier code against new code (lake.probe): full orders run and month 2025-12:
+    order_line_exports 106023, order_lines 101727, correction_list 35, rejected_rows 7: differing rows 0+0;
+    orders stage result identical; reconciliation rows identical (14 full, 25 month).
+  Planted problems on copies of the dev exports, earlier code against new code: clean data and 10 problems (unknown
+  status; same line twice in a file; shared exported_at; later copy changes quantity; status moves backwards; app line in
+  the clock window's START guard hour; END guard hour in another export; amount overflow; null order_id; unreadable
+  customer_id): 11 of 11 identical outcome, stop message and exit code.
+  Full history, the submitted code after the change, into lake.probe, Spark defaults, one run each:
+    full rebuild r20261219T212119Z-d86a2f: exit 0, wall 1398 s (reference 7.9 / orders 212.6 / events 939.0 /
+      promotions 106.7 s)
+    month 2025-12 r20261219T214438Z-ba75f8: exit 0, wall 429 s (orders 180.1 / events 69.6 / promotions 140.8 s)
+  After the month run, lake.probe against lake.kk (every column except run ids; rows hashed into 1000 buckets):
+    PASS products 1200; promotions 74; events 107493893; order_line_exports 5310290; order_lines 5089479;
+    correction_list 1891; rejected_rows 429502; promotion_performance 74: differing buckets 0 in every table.
+    RESULT PASS
+  Not covered: other months' data files were not compared file by file on this code; host load was not recorded.
+
+==== 14. Speed experiments of 2026-12-19 that are not in the submitted code (temporary copies, lake.probe only)
+  (a) Events written without the pre-write shuffle (distribution-mode=none, fanout-enabled=true), full history,
+      r20261219T192516Z-781fd9: job exit 1 after 1888 s, org.apache.spark.memory.SparkOutOfMemoryError
+      [UNABLE_TO_ACQUIRE_MEMORY], after the events stage (1277 s). 7997 event files. On development data the events
+      were identical and the files rose from 729 to 8584. REJECTED.
+  (b) Bare events build (no counts or checks), r20261219T200403Z-267e5d: wall 817 s; 732 days, 107493893 rows, no day
+      differing from lake.kk. A lower bound only: it drops checks the pipeline needs.
+  (c) Bare orders build (no stop checks, no rejected rows, no read-backs), r20261219T202234Z-d724c7: job 141 s; both
+      order tables equal lake.kk. It led to the rewrite in section 13, which keeps the checks (222 s when run alone).
+
+  (d) Events counts collected (Spark Observation) during the duplicate search, so the raw files are read 3 times instead
+      of about 8; no check removed. Against the submitted code on dev data: full events run and month 2025-12 identical
+      (events 2156831, rejected_rows 8242, stage result, reconciliation rows); 8 of 8 planted-problem cases identical.
+      Full history: rebuild r20261219T223047Z-bdafbe wall 1554 s (reference 9.8 / orders 245.6 / events 1019.2 /
+      promotions 134.8 s); month r20261219T225641Z-1c89d4 wall 481 s (222.9 / 73.7 / 139.7 s); all 8 curated tables
+      equal lake.kk. Events time before the write 332 s against 387 s. The unchanged stages were 16-26 % slower than in
+      the previous run, so no gain is established. NOT ADOPTED.
+
+==== 15. Exploration notebooks reading raw Parquet with the declared schemas (2026-12-19)
+  profile_dev.py, profile_reference_dev.py, review_decisions_dev.py, before and after the edit, spark-submit on dev data:
+  all six runs exit 0; printed output identical in each pair (532, 807 and 468 lines).
+
+==== 16. Rehearsal of the changed-column case (2026-12-20), on a throwaway copy of the development data in /tmp
+  One new file at a time beside the history, then: the raw-file gate as a full rebuild runs it (with the manifest), the
+  same gate without the manifest (columns only), and the file selection plus gate of month 2025-12.
+    new export                          full rebuild | columns only | month 2025-12
+    orders: column renamed              10           | 10 missing 'unit_price_ghs'          | 10
+    orders: column added                10           | 10 unexpected 'loyalty_tier'         | 10
+    orders: column retyped              10           | 10 'quantity' expected int32         | 10
+    orders: column removed              10           | 10 missing 'discount_ghs'            | 10
+    clickstream: column renamed         10           | 10 missing 'price_pesewas'           | 0 (file holds no events of the month)
+    orders: same columns, new file      10           | 0                                    | 10
+  The clean copy passes (exit 0). The real data folder was only read. The pipeline itself (launcher, Spark) was not run.
+  Not covered: a change of meaning under an unchanged name and type (for example a unit switch). It is stopped only
+  because the file is not in the manifest; once a new file is accepted into the manifest, the column checks would not see it.
+
+==== 17. Rehearsal of the kill-mid-write case (2026-12-20), full history, test namespace lake.probe
+  Run r20261220T040718Z-9c6d38 (--stage all --dataset history --namespace probe). The container was killed
+  (docker compose kill) at 04:30:05 UTC, with 186 new events data files on disk and no events commit.
+  Following runbooks/recovery.md afterwards:
+    1a  docker compose exec failed: service "spark" is not running. Started with docker compose up -d spark.
+        --status: LOCK FREE; "run records marked running" lists the run, job_alive false, launcher_alive false.
+    1b  record: state "running", no exit_code, no end_utc. The log ends in the middle of the write, no STOP line.
+    1c  pipeline_runs: only "started". reconciliation_log: 0 rows for the run.
+    2   current snapshots carrying the killed run_id: products, promotions, order_line_exports, order_lines,
+        correction_list, rejected_rows (+ pipeline_runs). events and promotion_performance: previous version.
+        A reader of events saw 107,493,893 rows, the previous version.
+  Recovery: the same command again, run r20261220T043125Z-244e1e: exit 0 in 1,810 s. It back-filled the killed run
+  as "abandoned" (written_by launcher_record).
+  Verification: succeeded row; reconciliation_log 31 of 31 balanced; every test table carries the new run_id;
+  products, promotions, events, order_line_exports, order_lines, correction_list, rejected_rows and
+  promotion_performance equal lake.kk (row hashes in 1,000 buckets, run ids ignored): RESULT PASS.
+  lake.kk: every table's current snapshot unchanged from before the drill.
+  Left behind: 186 events files referenced by no version (465.9 MB). maintain.py dry run (--namespace probe
+  --orphan-days 1 --tables events) reports 0 orphan files because they are under 1 day old.
+  Not covered: a kill during another stage, a kill of the job only (container alive), and a month run.
+
+==== 18. Third timed full rebuild of the latest code (2026-12-20), test namespace lake.probe
+  r20261220T051925Z-012330: --stage all --dataset history. exit 0, 1,744 s (29.1 min), launcher command end to end.
+  Stages: reference 7.8, orders 263.7, events 1,180.6, promotion_performance 162.0 s.
+  Conditions: on mains for the whole run (Windows Kernel-Power event 105: plugged in since 05:03 UTC, run started
+  05:19); power plan Balanced with the "Best performance" power mode. No setting was changed for the run.
+  All eight curated tables equal lake.kk (row hashes in 1,000 buckets, run ids ignored): RESULT PASS. lake.kk unchanged.
+  Power source of the other two runs, from the same Windows log: 23.3-minute run on mains, 30.2-minute run on battery.
+
+==== 19. Run from a clean copy with empty data and lake volumes (2026-12-20), development scale
+  A copy of the submission without .env and caches, compose project "kkfresh" (new, empty kk-data and kk-lake volumes;
+  the already-downloaded Iceberg jar volume reused). Data generated as README section 2: 9,226 files, all match
+  evidence/raw_dev_sha256.txt.
+  FIRST TRY FAILED: launch.py exit 70 for the pipeline and for --status, "No such file or directory:
+  /home/jovyan/lake/locks/kk_writer.lock". Nothing in the project created the locks folder.
+  FIX: jobs/launch.py creates the folder and an empty lock file when missing (an existing lock file is not changed).
+  After the fix: --status FREE; --stage all exit 0 (338 s); --month 2025-12 exit 0 (151 s); all reconciliation
+  equations OK; events 2,156,831, order_lines 101,727, corrections applied 28, promotion net 7,595,703.67 (the
+  figures recorded earlier on the original setup). With the lock held, a second writer exit 75 and the lock file
+  unchanged.
+  Not covered: the full history from a clean copy, and the download of the Iceberg jar.
+
+==== 20. Full history from a clean copy with empty data and lake volumes (2026-12-20)
+  A copy of the submission without .env and caches, compose project "kkfresh" (new kk-data and kk-lake volumes, the
+  Iceberg jar volume reused). History generated as README section 2 (221 s): all 9,257 files match
+  evidence/raw_history_sha256.txt. --stage all exit 0 (1,761 s, 29.4 min; stages 10.4 / 273.7 / 1,188.6 / 136.8 s),
+  r20261220T063009Z-31a2de. --month 2025-12 exit 0 (510 s), r20261220T065932Z-54e1a9. All eight curated tables have
+  the same row count and row-hash sum as the original lake.kk (run ids ignored). Test containers and volumes removed.
+
+==== 21. Maintenance on lake.kk with a 4-day retention, to show expiry on the main tables (2026-12-20)
+  Run after a preview. r20261220T071324Z-2ede1a: maintain.py --namespace kk --retain-days 4.03436
+  --apply (same cut-off as the preview, 2026-12-16 06:21-06:24 UTC), exit 0, 318 s, RESULT PASS.
+    table                    snapshots before   expired   data files deleted   compaction
+    products / promotions            12 / 12       7 / 7                7 / 7   -
+    correction_list                       25          14                1,225   200 -> 1
+    order_line_exports                    23          14                  220   -
+    order_lines                           30          11                  147   -
+    rejected_rows                         40          28                1,449   -
+    events                                20          12                  913   -
+    promotion_performance                 14           6                   68   60 -> 1
+    pipeline_runs                         56          42                    2   5 -> 1
+    reconciliation_log                    27          19                    4   9 -> 1
+  Total: 160 snapshots; 4,042 data files, 230 manifests, 162 manifest lists. Orphans removed 0.
+  Per table: data unchanged, tags unchanged and readable, current files present. The eight curated tables have the
+  same content as before (row-hash comparison). A month run after this maintenance was run separately (§22).
+  Some snapshot IDs quoted in earlier evidence files (task53-57, 61, 71, 92-94) belonged to expired versions and can
+  no longer be opened; the printed output stays as the record.
+
+==== 22. Month run on lake.kk after the 2026-12-20 maintenance
+  r20261220T072145Z-665787: --month 2025-12 --dataset history, exit 0 (450 s), gate PASS on 66 files, all
+  reconciliation equations of the month run OK. All eight curated tables have the same row count and row-hash sum as
+  before the maintenance.
+
+==== 23. Flash sales by discount level, from lake.kk.promotion_performance (2026-12-20, read-only)
+  For promo_code FS*: per_cedi = sum(lift_net_delivered_ghs) / sum(promo_discount_ghs); below = sales whose
+  lift_net_delivered_ghs is less than their promo_discount_ghs. 72 flash sales, all with a lift.
+    discount_pct   sales   per_cedi   below   break-even margin = 1 / (per_cedi + 1)
+          10          11       8.76       0      10 %
+          15          13       5.03       0      17 %
+          20          13       4.11       1      20 %
+          25          13       2.60       1      28 %
+          30           9       1.84       3      35 %
+          40          13       1.68       1      37 %
+  The break-even column is calculated from per_cedi, not measured; no product cost data exists.
+  Totals over the 72 flash sales (same columns): promo_discount_ghs 106,590,779.88; lift_net_delivered_ghs
+  344,608,482.87; break-even margin = discount / (extra + discount) = 23.6 %. The corrected sale FS2603A:
+  678,173.26 and 2,184,137.78, so 23.7 %. (The two Black Fridays together, not used in the memo: 7,085,926.32,
+  2,058,284.45.)
+
+==== 24. Check after adding function descriptions to work/jobs (2026-12-20), test namespace lake.probe
+  The five changed files are syntax-tree identical to the previous versions once docstrings are removed; all job
+  files compile.
+  Run r20261220T080900Z-63b415: --month 2025-12 --dataset dev over test tables that held the full history:
+  STOP (exit 11) "corrections: read-back check failed {'lines changed': (0, 9702), ...}". Taken to be the dataset
+  mismatch; the exact mechanism was not investigated. Tables written before the stop stayed written.
+  Run r20261220T081154Z-5a24ca: --month 2025-12 --dataset history over the same tables: exit 0 (490 s), gate PASS,
+  reconciliation equations OK. lake.kk was not written by either run.
+
+==== 25. Code tidy-up and dataset guard (2026-12-20)
+  Scripts from evidence/ and notebooks/ moved to work/experiments/. All Python under work/jobs, work/tests and
+  work/experiments formatted with ruff 0.17.8 (--line-length 120); syntax trees equal apart from docstring
+  whitespace. Then ruff safe fixes I001, UP017, F541 (32). Guard added: a month or single-stage run is refused when
+  --dataset differs from the latest successful full build of the namespace.
+  Unit tests (work/tests/test_checks.py): 12 passed. All files compile (Python 3.13.14).
+  Run r20261220T082808Z-25e487: --month 2025-12 --dataset dev over a history build: refused, exit 11; the current
+  snapshot of all eight curated test tables unchanged.
+  Run r20261220T082914Z-f9db7a: --month 2025-12 --dataset history --namespace probe: exit 0 (646 s), gate PASS,
+  reconciliation OK. maintain.py preview on lake.kk: exit 0, nothing changed. launch.py --status: LOCK FREE.
+  Run r20261220T084345Z-ed0d05: --stage all --dataset history --namespace probe with the tidied code: exit 0
+  (1,504 s, 25.1 min; stages 7.9 / 239.8 / 1,000.5 / 130.2 s), gate PASS on 9,257 files, reconciliation OK, and all
+  eight curated tables equal lake.kk (row count and row-hash sum, run ids ignored).
+
+==== 26. Triple volume, run once (2026-12-20): the full rebuild DID NOT COMPLETE
+  Data: a temporary copy of generate_history.py with the --scale limit raised from 2.0 to 3.0 (two lines; the supplied
+  file was not changed), --cohort cohort_1 --scale 3, into data/scale3/history: 9,317 Parquet files, 6.10 GB, 553 s.
+  Checksum list of 9,319 files (its sha256 begins 7d933120e73e38c1). A "scale3" dataset entry was added to
+  kk/config.py for this run and removed afterwards, so at first neither was kept (both restored later the same day: §29).
+  Limits unchanged: Spark 4 CPUs / 6 GB, Pandas 2 CPUs / 2 GB.
+  Full rebuild r20261220T094342Z-dd558c (--stage all --dataset scale3 --namespace probe): EXIT 137 after 4,426 s.
+    gate PASS, 9,319 files; stages finished: reference 8.1 s, orders 584.1 s (15,267,386 order lines), events
+    3,128.6 s (322,616,640 events; 1,289,112 duplicates rejected; read-back matched), promotion_performance 384.6 s.
+    The container was then killed while appending to reconciliation_log: cgroup memory.peak 6,442,569,728 bytes,
+    oom_kill 2. No success row and no reconciliation result; the launcher recorded the failure and released the lock.
+  Pandas, analyst_promo_report.py unchanged, on the same data: exit 137 after 21 s.
+  Disk: C: never below 39 GB free.
+  Note: lake.probe now holds the triple-volume tables, but its latest SUCCESSFUL full build is the history run, so
+  the dataset guard would not refuse a --dataset history month run there. Test namespace only; lake.kk untouched.
+
+==== 27. Transform tests and document corrections (2026-12-20)
+  work/tests/test_pipeline.py (renamed from test_checks.py): 20 tests, all passed. The new ones run build_orders,
+  build_events, build_correction_list, apply_corrections and write_promotion_performance on hand-made rows, with
+  Iceberg tables in a temporary catalog under /tmp. No pipeline code was changed, so no rebuild was run.
+  Corrected: ADR-006 (status, month count, stale headings), README (results, tests, status), client memo (period).
+
+==== 28. Did flash sales only move sales from the following week? (2026-12-20, read-only on lake.kk)
+  Run with spark-submit; the script is below, as executed. Delivered sales are the memo's measure; 'kept' (all
+  orders not cancelled or returned) is a robustness check.
+
+  data 2024-10-01..2026-09-30; flash sales 72; categories 4
+  == measure: delivered sales
+  RESULT discount sales extra_ghs after_expected_ghs moved_ghs low95 high95 moved_share_of_extra breakeven_before breakeven_if_moved breakeven_high
+  RESULT 10 11 63,390,438 157,858,951 1,476,677 -26,142,589 29,095,943 2.3% 10% 10% 17%
+  RESULT 15 13 63,913,606 95,816,636 2,440,887 -22,995,292 27,877,066 3.8% 17% 17% 26%
+  RESULT 20 13 96,680,869 180,381,511 -10,608,600 -43,380,275 22,163,074 -11.0% 20% 20% 24%
+  RESULT 25 13 28,594,206 91,363,755 -3,268,869 -23,598,768 17,061,031 -11.4% 28% 28% 49%
+  RESULT 30 9 51,133,228 68,064,223 -1,126,723 -22,091,232 19,837,786 -2.2% 35% 35% 47%
+  RESULT 40 13 40,896,137 149,720,042 15,226,879 -18,804,592 49,258,349 37.2% 37% 49% never
+  RESULT all 72 344,608,483 743,205,118 4,140,251 -64,532,804 72,813,306 1.2% 24% 24% 28%
+  RESULT fake-date average dip (method bias), all sales: 12,029,814
+  RESULT sales with sales below normal afterwards: 36 of 72
+  == measure: kept sales
+  RESULT discount sales extra_ghs after_expected_ghs moved_ghs low95 high95 moved_share_of_extra breakeven_before breakeven_if_moved breakeven_high
+  RESULT 10 11 63,390,438 180,083,095 11,803,545 -7,499,414 31,106,505 18.6% 10% 12% 18%
+  RESULT 15 13 63,913,606 111,518,889 4,912,240 -12,438,621 22,263,101 7.7% 17% 18% 23%
+  RESULT 20 13 96,680,869 202,305,779 -21,927,122 -44,574,892 720,648 -22.7% 20% 20% 20%
+  RESULT 25 13 28,594,206 107,361,726 3,089,614 -4,058,566 10,237,794 10.8% 28% 30% 37%
+  RESULT 30 9 51,133,228 77,294,665 -1,127,407 -15,767,100 13,512,285 -2.2% 35% 35% 42%
+  RESULT 40 13 40,896,137 165,318,177 24,746,121 -346,010 49,838,251 60.5% 37% 60% never
+  RESULT all 72 344,608,483 843,882,332 21,496,991 -24,682,934 67,676,916 6.2% 24% 25% 28%
+  RESULT fake-date average dip (method bias), all sales: 6,781,452
+  RESULT sales with sales below normal afterwards: 43 of 72
+
+  Recheck (same day): the memo's figures recomputed from lake.kk.promotion_performance and order_lines matched
+  (break-even by level; 72 sales, 106,590,780 discount, 344,608,483 extra, 23.6 %; median 17.9 times an ordinary day;
+  Black Friday 2025 +6,985,791, +63.97 %; 2024 lines pending 70 %, all orders +45.93 %, delivered -54.64 %; FS2603A
+  678,173, break-even 23.7 %). How much the 40 % result rests on single sales (each sale's dip less its fake-date mean):
+    delivered: above zero 8 of 13; share of extra 38 %; without the largest 24 %; without the largest two 13 %
+    kept:      above zero 7 of 13; share of extra 61 %; without the largest 39 %; without the largest two 19 %
+
+---- script (moved_sales.py)
+  | """Read-only check: did flash sales move sales from the following week, instead of creating new ones?
+  |
+  | For each flash sale (code FS*): delivered sales of its category from the end of the window to the end of that day,
+  | plus the next 7 days, against what matching ordinary days sell (same weekday and hours, 2 to 4 weeks before and after,
+  | no promotion; taking both sides cancels steady growth). dip = expected - actual (positive = sales below normal).
+  | Noise: the same calculation on fake sale dates (same weekday, 2 to 8 weeks away, no sale that day or the week before),
+  | 2,000 random sets. moved = actual dip - average fake dip. Reads lake.kk; writes nothing.
+  | """
+  |
+  | import datetime as dt
+  | import random
+  | from collections import defaultdict
+  |
+  | from pyspark.sql import SparkSession
+  |
+  | EXCLUDED = {"2025-07-12", "2025-07-13"}  # storefront migration: no orders
+  | AFTER_DAYS, SETS, SEED = 7, 2000, 20261220
+  |
+  | spark = SparkSession.builder.appName("kk-moved-sales").config("spark.eventLog.enabled", "false").getOrCreate()
+  | spark.conf.set("spark.sql.session.timeZone", "UTC")
+  | hours = spark.sql(
+  |     "SELECT category, to_date(order_ts_utc) d, hour(order_ts_utc) h, "
+  |     "sum(CASE WHEN status = 'delivered' THEN net_ghs ELSE 0 END) delivered, "
+  |     "sum(CASE WHEN status <> 'cancelled' AND status <> 'returned' THEN net_ghs ELSE 0 END) kept "
+  |     "FROM lake.kk.order_lines GROUP BY 1, 2, 3"
+  | ).collect()
+  | promos = spark.sql(
+  |     "SELECT promo_code, scope, scope_category, discount_pct, starts_at_utc, ends_at_utc FROM lake.kk.promotions"
+  | ).collect()
+  | perf = {
+  |     r.promo_code: r
+  |     for r in spark.sql(
+  |         "SELECT promo_code, promo_discount_ghs, lift_net_delivered_ghs FROM lake.kk.promotion_performance"
+  |     ).collect()
+  | }
+  |
+  | first = min(r.d for r in hours)
+  | last = max(r.d for r in hours)
+  | sales = sorted((p for p in promos if p.promo_code.startswith("FS")), key=lambda p: p.promo_code)
+  | assert all(p.scope == "category" and p.ends_at_utc.minute == 0 for p in sales), "unexpected flash sale shape"
+  |
+  | categories = {r.category for r in hours}
+  | promo_days = defaultdict(set)  # category -> dates with any promotion that covers it
+  | for p in promos:
+  |     for c in categories if p.scope == "all" else [p.scope_category]:
+  |         d = p.starts_at_utc.date()
+  |         while d <= (p.ends_at_utc - dt.timedelta(microseconds=1)).date():
+  |             promo_days[c].add(d)
+  |             d += dt.timedelta(days=1)
+  |
+  |
+  | def day(n):
+  |     return dt.timedelta(days=n)
+  |
+  |
+  | def ordinary(c, d):
+  |     return first <= d <= last and d not in promo_days[c] and str(d) not in EXCLUDED
+  |
+  |
+  | def run(measure):
+  |     table = defaultdict(float)
+  |     for r in hours:
+  |         table[(r.category, r.d, r.h)] = float(getattr(r, measure))
+  |
+  |     def sold(c, d, from_hour=0):
+  |         return sum(table.get((c, d, h), 0.0) for h in range(from_hour, 24))
+  |
+  |     def dip(c, sale_day, end_hour):
+  |         """(dip, expected) over the rest of the sale day and the next AFTER_DAYS days; promotion days are skipped."""
+  |         total = expected_total = 0.0
+  |         for k in range(0, AFTER_DAYS + 1):
+  |             d, from_hour = sale_day + day(k), end_hour if k == 0 else 0
+  |             if k > 0 and not ordinary(c, d):
+  |                 continue
+  |             if d > last:
+  |                 continue
+  |             base = [d + day(7 * w) for w in (-4, -3, -2, 2, 3, 4)]
+  |             base = [b for b in base if ordinary(c, b)]
+  |             if not base:
+  |                 continue
+  |             expected = sum(sold(c, b, from_hour) for b in base) / len(base)
+  |             total += expected - sold(c, d, from_hour)
+  |             expected_total += expected
+  |         return total, expected_total
+  |
+  |     rows, fakes = [], []
+  |     for p in sales:
+  |         c, d, end = p.scope_category, p.starts_at_utc.date(), p.ends_at_utc.hour or 24
+  |         value, expected = dip(c, d, end)
+  |         rows.append((p.promo_code, int(p.discount_pct), value, expected))
+  |         options = [d + day(7 * w) for w in range(-8, 9) if abs(w) >= 2]
+  |         options = [o for o in options if all(ordinary(c, o - day(j)) for j in range(0, AFTER_DAYS + 1))]
+  |         assert options, f"no fake date for {p.promo_code}"
+  |         fakes.append([dip(c, o, end)[0] for o in options])
+  |
+  |     rng = random.Random(SEED)
+  |     draws = [[rng.choice(f) for f in fakes] for _ in range(SETS)]
+  |     print(f"\n== measure: {measure} sales")
+  |     print("RESULT discount sales extra_ghs after_expected_ghs moved_ghs low95 high95 moved_share_of_extra "
+  |           "breakeven_before breakeven_if_moved breakeven_high")
+  |     for level in [10, 15, 20, 25, 30, 40, "all"]:
+  |         idx = [i for i, r in enumerate(rows) if level == "all" or r[1] == level]
+  |         actual = sum(rows[i][2] for i in idx)
+  |         expected = sum(rows[i][3] for i in idx)
+  |         fake = [sum(s[i] for i in idx) for s in draws]
+  |         mean = sum(fake) / len(fake)
+  |         sd = (sum((x - mean) ** 2 for x in fake) / (len(fake) - 1)) ** 0.5
+  |         moved, low, high = actual - mean, actual - mean - 1.96 * sd, actual - mean + 1.96 * sd
+  |         extra = sum(float(perf[rows[i][0]].lift_net_delivered_ghs) for i in idx)
+  |         disc = sum(float(perf[rows[i][0]].promo_discount_ghs) for i in idx)
+  |
+  |         def margin(m):
+  |             left = extra - max(0.0, m)
+  |             return f"{disc / (left + disc):.0%}" if left > 0 else "never"
+  |
+  |         print(f"RESULT {level} {len(idx)} {extra:,.0f} {expected:,.0f} {moved:,.0f} {low:,.0f} {high:,.0f} "
+  |               f"{moved / extra:.1%} {margin(0)} {margin(moved)} {margin(high)}")
+  |     print(f"RESULT fake-date average dip (method bias), all sales: {sum(sum(s) for s in draws) / SETS:,.0f}")
+  |     print(f"RESULT sales with sales below normal afterwards: {sum(r[2] > 0 for r in rows)} of {len(rows)}")
+  |
+  |
+  | print(f"data {first}..{last}; flash sales {len(sales)}; categories {len(categories)}")
+  | run("delivered")
+  | run("kept")
+
+==== 29. Triple-volume setup restored so the test can be repeated (2026-12-20)
+  Added: experiments/make_triple_volume.py, evidence/raw_scale3_sha256.txt (sha256 begins 7d933120e73e38c1) and the
+  "scale3" dataset entry in kk/config.py. Checked against the data of run r20261220T094342Z-dd558c: the script's
+  generator copy is byte-identical to the one used (sha256 begins fd83bb0e49930310); it refuses to overwrite existing
+  data; all 9,319 files match the list; check_raw_schemas.py --dataset scale3 passes (exit 0). The full rebuild was
+  not run again.
+
+==== 30. Test command corrected (2026-12-20)
+  The README's "docker compose exec spark python -m unittest ..." failed: plain python in a running container cannot
+  import pyspark (4 errors, the Spark test groups). §27's 20 passing tests had been run with "docker compose run".
+  README and the test file now use spark-submit; run exactly as written in the README: 20 tests, OK.
+
+==== 31. Margins redone with the discount counted on delivered orders (2026-12-20)
+  §23 and §28 divided by the discount on every order (cancelled and returned included) while counting extra sales on
+  delivered orders only. Both are now counted on delivered orders. Read-only, lake.kk; the §28 script with one change:
+  D = sum(discount_ghs) of order_lines with status = 'delivered', by promo_code, instead of the promotion table's
+  promo_discount_ghs. Extra sales, moved-sales shares and their ranges are unchanged; only the margins move.
+
+data 2024-10-01..2026-09-30; flash sales 72; categories 4
+== measure: delivered sales
+RESULT discount sales extra_ghs after_expected_ghs moved_ghs low95 high95 moved_share_of_extra breakeven_before breakeven_if_moved breakeven_high
+RESULT 10 11 63,390,438 157,858,951 1,476,677 -26,142,589 29,095,943 2.3% 9% 9% 15%
+RESULT 15 13 63,913,606 95,816,636 2,440,887 -22,995,292 27,877,066 3.8% 13% 13% 20%
+RESULT 20 13 96,680,869 180,381,511 -10,608,600 -43,380,275 22,163,074 -11.0% 18% 18% 22%
+RESULT 25 13 28,594,206 91,363,755 -3,268,869 -23,598,768 17,061,031 -11.4% 23% 23% 42%
+RESULT 30 9 51,133,228 68,064,223 -1,126,723 -22,091,232 19,837,786 -2.2% 27% 27% 37%
+RESULT 40 13 40,896,137 149,720,042 15,226,879 -18,804,592 49,258,349 37.2% 34% 45% never
+RESULT all 72 344,608,483 743,205,118 4,140,251 -64,532,804 72,813,306 1.2% 20% 20% 24%
+RESULT fake-date average dip (method bias), all sales: 12,029,814
+RESULT sales with sales below normal afterwards: 36 of 72
+== measure: kept sales
+RESULT discount sales extra_ghs after_expected_ghs moved_ghs low95 high95 moved_share_of_extra breakeven_before breakeven_if_moved breakeven_high
+RESULT 10 11 63,390,438 180,083,095 11,803,545 -7,499,414 31,106,505 18.6% 9% 11% 16%
+RESULT 15 13 63,913,606 111,518,889 4,912,240 -12,438,621 22,263,101 7.7% 13% 13% 18%
+RESULT 20 13 96,680,869 202,305,779 -21,927,122 -44,574,892 720,648 -22.7% 18% 18% 18%
+RESULT 25 13 28,594,206 107,361,726 3,089,614 -4,058,566 10,237,794 10.8% 23% 25% 32%
+RESULT 30 9 51,133,228 77,294,665 -1,127,407 -15,767,100 13,512,285 -2.2% 27% 27% 33%
+RESULT 40 13 40,896,137 165,318,177 24,746,121 -346,010 49,838,251 60.5% 34% 56% never
+RESULT all 72 344,608,483 843,882,332 21,496,991 -24,682,934 67,676,916 6.2% 20% 21% 23%
+RESULT fake-date average dip (method bias), all sales: 6,781,452
+RESULT sales with sales below normal afterwards: 43 of 72
+RESULT level 10: sales 11 delivered_discount 6,100,015 extra 63,390,438 per_cedi 10.4 margin_needed 8.8%
+RESULT level 15: sales 13 delivered_discount 9,199,985 extra 63,913,606 per_cedi 6.9 margin_needed 12.6%
+RESULT level 20: sales 13 delivered_discount 20,892,506 extra 96,680,869 per_cedi 4.6 margin_needed 17.8%
+RESULT level 25: sales 13 delivered_discount 8,479,986 extra 28,594,206 per_cedi 3.4 margin_needed 22.9%
+RESULT level 30: sales 9 delivered_discount 18,458,584 extra 51,133,228 per_cedi 2.8 margin_needed 26.5%
+RESULT level 40: sales 13 delivered_discount 20,843,014 extra 40,896,137 per_cedi 2.0 margin_needed 33.8%
+RESULT level all: sales 72 delivered_discount 83,974,091 extra 344,608,483 per_cedi 4.1 margin_needed 19.6%
+RESULT FS2603A delivered discount 306,360 -> 613,486, rise 307,126; extra 2,184,138; margin needed 21.9%
+
+==== 32. Dataset guard: failed-rebuild gap closed (2026-12-20)
+  Before: the guard compared with the latest SUCCESSFUL full rebuild, so after the failed triple-volume rebuild into
+  lake.probe a month run from "history" would still have been accepted over mixed tables. Now every full rebuild started
+  since that success counts too (pipeline.datasets_in).
+  Month run into lake.probe in that mixed state: refused, exit 11, "may hold several datasets ['history', 'scale3']";
+  the newest snapshot of all 13 tables unchanged.
+  Then: full rebuild of dev into lake.probe (r20261220T120201Z-4149e0) exit 0; month 2025-12 of dev
+  (r20261220T120820Z-48471a) exit 0; month 2025-12 of history (r20261220T121120Z-c90162) refused, exit 11.
+  lake.kk: datasets_in = ['history'] (read only). Tests: 22, OK.

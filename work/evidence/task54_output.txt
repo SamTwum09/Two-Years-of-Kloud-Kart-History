@@ -1,0 +1,87 @@
+Kloud Kart Module 5A - Task 5.4 evidence: curated events and the clickstream part of rejected_rows (2026-12-14, UTC)
+Design and test plan approved as proposed on 2026-12-14, before implementation; this file is the test record.
+Copied from the harness files in /tmp/kk_54 BEFORE clean-up. Spark INFO/WARN lines omitted; no token values.
+
+A. V1 builder checks on tiny edited copies in /tmp (read-only Spark; started 15:06)
+PASS V1 conflicting duplicate: StageStop 11: events: conflicting duplicates (same event_id, different content): 1 row(s), e.g. [{'event_id': 'ev1', 'variants': 2}]
+PASS V1 reject paths: raw 4 = events ['evA', 'evD'] + rejected [('null_required_field', None, 'quarantined', 'clickstream/year=2025/month=01/p.parquet', 2), ('price_unconvertible', 'evB', 'quarantined', 'clickstream/year=2025/month=01/p.parquet', 1)]
+PASS V1 mapping, prices, legacy time as UTC: evA page_view->view 12.50 GHS ts 2026-01-01 10:00:00; evD 1999.00 pesewas -> 19.99; category Phones and Accessories
+PASS V1 item A tie-break: kept {'ev1': 'clickstream/ingest_date=2026-01-02/a.parquet', 'ev2': 'clickstream/ingest_date=2026-01-01/z.parquet'}; rejected [('ev1', 'clickstream/ingest_date=2026-01-02/b.parquet', 'duplicate_event_identical'), ('ev2', 'clickstream/ingest_date=2026-01-03/a.parquet', 'duplicate_event_identical')]
+V1 PASS
+
+B. REAL BUILD, VERIFICATION, RE-RUN (/tmp/kk_54/run.sh, 15:10-15:21)
+=== 15:10:36 V2 real build of lake.kk.events (expect 0)
+[launch] LOCK ACQUIRED run=r20261214T151036Z-deefd1 origin=terminal job=pipeline.py
+[launch] RELEASED run=r20261214T151036Z-deefd1: succeeded; exit 0
+  launcher exit 0; wall time 274 s
+  run id: r20261214T151036Z-deefd1
+  log: [kk self-check] PASS: run r20261214T151036Z-deefd1; lock held by ancestor(s) [(151403, 'java'), (151394, 'python')]
+  log: [pipeline] run r20261214T151036Z-deefd1: raw-schema gate on /home/jovyan/data/dev ...
+  log: [pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+  log: [kk self-check] PASS: run r20261214T151036Z-deefd1; lock held by ancestor(s) [(151403, 'java'), (151394, 'python')]
+  log: [pipeline] all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996)
+  log: [pipeline] replaced lake.kk.events: 2156831 rows, snapshot 3991324879220489877
+  log: [pipeline] replaced source='clickstream' rows of lake.kk.rejected_rows: 8242 rows, snapshot 1618268240424081161
+  log: [pipeline] PIPELINE RESULT {"stage": "events", "run_id": "r20261214T151036Z-deefd1", "namespace": "kk", "raw_rows": 2165073, "raw_by_layout": {"legacy": 713521, "new": 1451552}, "events": 2156831, "rejected": {"duplicate_event_identical": 8242}, "events_without_category": 134996, "events_without_product_id": 134996, "snapshots": {"events": 3991324879220489877, "rejected_rows": 1618268240424081161}, "kk.products_snapshot_id": 7673136796654408618, "kk.catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1"}
+=== 15:15:10 V2-V6 verification (read-only)
+PASS V2 counts and equation: raw (pyarrow) 2,165,073 {'legacy': 713521, 'new': 1451552} = events 2,156,831 + rejected 8,242 {'duplicate_event_identical': 8242}
+PASS V2 schemas, partition spec, tables: events columns as declared True (19); rejected_rows as declared True; partition fields ['event_ts_month']; lake.kk tables ['correction_list', 'events', 'products', 'promotions', 'rejected_rows']
+PASS V3 independent recount and kept copies: pyarrow distinct ids 2,156,831, events distinct ids 2,156,831; duplicated ids 8,242; kept copies of those 8,242, of which from -resend 0; rejected ids == duplicated ids True; rejected rows not from -resend 0
+PASS V4 event types per layout: events {('legacy', 'add_to_cart'): 72714, ('legacy', 'purchase'): 33537, ('legacy', 'search'): 44708, ('legacy', 'view'): 534569, ('legacy', 'wishlist'): 27993, ('new', 'add_to_cart'): 147240, ('new', 'purchase'): 68190, ('new', 'search'): 90288, ('new', 'view'): 1080811, ('new', 'wishlist'): 56781} vs pyarrow (distinct ids, mapped) equal
+PASS V4 prices in one unit: median price_ghs / list_price per layout {'new': 1.0, 'legacy': 1.0} (raw profile: 1.0 and 100.0); price_raw_unit {('new', 'pesewas'): 1443310, ('legacy', 'GHS'): 713521}
+PASS V4 event_ts ranges (O1g): {'new': ('2025-07-14 00:22:52', '2026-10-01 00:34:56'), 'legacy': ('2024-10-01 00:01:06', '2025-07-11 23:47:10')}
+PASS V5 category coverage: events without category 134,996 (product_id null 134,996) of 2,156,831  <-- NOT ZERO: raised for decision (category coverage)
+PASS V6 snapshot properties: events [(3991324879220489877, 'overwrite', 'r20261214T151036Z-deefd1', '7673136796654408618')]; rejected_rows [(1618268240424081161, 'overwrite', 'r20261214T151036Z-deefd1')]
+VERIFY PASS
+=== 15:16:13 V7 re-run (expect 0)
+[launch] LOCK ACQUIRED run=r20261214T151613Z-e0e425 origin=terminal job=pipeline.py
+[launch] RELEASED run=r20261214T151613Z-e0e425: succeeded; exit 0
+  launcher exit 0; wall time 231 s
+  run id: r20261214T151613Z-e0e425
+  log: [pipeline] all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996)
+  log: [pipeline] replaced lake.kk.events: 2156831 rows, snapshot 3187541212971755282
+  log: [pipeline] replaced source='clickstream' rows of lake.kk.rejected_rows: 8242 rows, snapshot 5424074378087662250
+  log: [pipeline] PIPELINE RESULT {"stage": "events", "run_id": "r20261214T151613Z-e0e425", "namespace": "kk", "raw_rows": 2165073, "raw_by_layout": {"legacy": 713521, "new": 1451552}, "events": 2156831, "rejected": {"duplicate_event_identical": 8242}, "events_without_category": 134996, "events_without_product_id": 134996, "snapshots": {"events": 3187541212971755282, "rejected_rows": 5424074378087662250}, "kk.products_snapshot_id": 7673136796654408618, "kk.catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1"}
+PASS V2 counts and equation: raw (pyarrow) 2,165,073 {'legacy': 713521, 'new': 1451552} = events 2,156,831 + rejected 8,242 {'duplicate_event_identical': 8242}
+PASS V2 schemas, partition spec, tables: events columns as declared True (19); rejected_rows as declared True; partition fields ['event_ts_month']; lake.kk tables ['correction_list', 'events', 'products', 'promotions', 'rejected_rows']
+PASS V3 independent recount and kept copies: pyarrow distinct ids 2,156,831, events distinct ids 2,156,831; duplicated ids 8,242; kept copies of those 8,242, of which from -resend 0; rejected ids == duplicated ids True; rejected rows not from -resend 0
+PASS V4 event types per layout: events {('legacy', 'add_to_cart'): 72714, ('legacy', 'purchase'): 33537, ('legacy', 'search'): 44708, ('legacy', 'view'): 534569, ('legacy', 'wishlist'): 27993, ('new', 'add_to_cart'): 147240, ('new', 'purchase'): 68190, ('new', 'search'): 90288, ('new', 'view'): 1080811, ('new', 'wishlist'): 56781} vs pyarrow (distinct ids, mapped) equal
+PASS V4 prices in one unit: median price_ghs / list_price per layout {'new': 1.0, 'legacy': 1.0} (raw profile: 1.0 and 100.0); price_raw_unit {('new', 'pesewas'): 1443310, ('legacy', 'GHS'): 713521}
+PASS V4 event_ts ranges (O1g): {'new': ('2025-07-14 00:22:52', '2026-10-01 00:34:56'), 'legacy': ('2024-10-01 00:01:06', '2025-07-11 23:47:10')}
+PASS V5 category coverage: events without category 134,996 (product_id null 134,996) of 2,156,831  <-- NOT ZERO: raised for decision (category coverage)
+PASS V6 snapshot properties: events [(3991324879220489877, 'overwrite', 'r20261214T151036Z-deefd1', '7673136796654408618'), (3187541212971755282, 'overwrite', 'r20261214T151613Z-e0e425', '7673136796654408618')]; rejected_rows [(1618268240424081161, 'overwrite', 'r20261214T151036Z-deefd1'), (5424074378087662250, 'overwrite', 'r20261214T151613Z-e0e425')]
+PASS V7 re-run lake.kk.events: 2 snapshots; rows differing between now and previous snapshot (multiset, excluding _run_id): 0; _run_id now {'r20261214T151613Z-e0e425'}, previous snapshot by time travel {'r20261214T151036Z-deefd1'}
+PASS V7 re-run lake.kk.rejected_rows: 2 snapshots; rows differing between now and previous snapshot (multiset, excluding run_id): 0; run_id now {'r20261214T151613Z-e0e425'}, previous snapshot by time travel {'r20261214T151036Z-deefd1'}
+VERIFY PASS
+=== 15:21:47 done
+
+C. V5 DETAIL (read-only, 15:22): which events have no category
+V5 DETAIL events without product_id, by layout and event_type:
+   {'source_layout': 'legacy', 'event_type': 'search', 'n': 44708, 'no_price': 44708}
+   {'source_layout': 'new', 'event_type': 'search', 'n': 90288, 'no_price': 90288}
+V5 DETAIL search events WITH a product_id: 0
+V5 DETAIL events with product_id but no category: 0
+
+D. CLEAN-UP AND V8 FINAL STATE (15:22)
+new event logs: eventlog_v2_local-1797260948870 eventlog_v2_local-1797261059994 eventlog_v2_local-1797261316008 eventlog_v2_local-1797261393343 eventlog_v2_local-1797261611579 eventlog_v2_local-1797261722775
+kept (the 2 real runs): eventlog_v2_local-1797261059994 eventlog_v2_local-1797261393343 
+new run files: r20261214T151036Z-deefd1.json r20261214T151036Z-deefd1.log r20261214T151613Z-e0e425.json r20261214T151613Z-e0e425.log
+removed 4 test event logs (V1, verify x2, V5 detail); run files: none removed (all 4 belong to the 2 real runs)
+event logs now 17 (15 before Task 5.4 + 2 kept)
+run files now: 8 (r20261214T144438Z-d26297.json r20261214T144438Z-d26297.log r20261214T144604Z-295492.json r20261214T144604Z-295492.log r20261214T151036Z-deefd1.json r20261214T151036Z-deefd1.log r20261214T151613Z-e0e425.json r20261214T151613Z-e0e425.log )
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+NameError: name 'current' is not defined
+warehouse kk: correction_list events products promotions rejected_rows ; namespaces: kk 
+lock file: /home/jovyan/lake/locks/kk_writer.lock
+LOCK FREE
+  holders (descriptor carries the flock, from /proc/<pid>/fdinfo): []
+raw manifest OK: 9226 files; manifest file 2d4a603ce0557fb5
+/tmp/kk_54 removed: yes; kk items in /tmp: 0
+__pycache__ under work/jobs: 0
+  [re-run of the 5.3-table check at the end of section D, which failed on a shell-quoting error in my harness]
+  5.3 table products: metadata v3, current snapshot 7673136796654408618, snapshots 2, unchanged: True
+  5.3 table promotions: metadata v3, current snapshot 2739639801718425960, snapshots 2, unchanged: True
+  5.3 table correction_list: metadata v3, current snapshot 7437139838676131352, snapshots 2, unchanged: True
+  docker-compose.yml 3d0aa190f139b290, spark-defaults.conf b03f5f1063422843, .env mtime 2026-12-12 11:40:55 (checked from the host; unchanged)
+  Git: 0 commits, 0 staged, untracked entries only (unchanged)

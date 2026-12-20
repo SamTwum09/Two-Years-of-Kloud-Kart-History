@@ -1,0 +1,860 @@
+Rejected-rows repair and catalogue-lineage fix, 2026-12-16. Evidence for ADR-002 C-3, ADR-004 (Decision item 4) and runbook §3a/§3b.
+Development tests ran in lake.probe (--dataset dev, about 2 % of the data); full-history tests (K1-K4) ran in lake.kk (--dataset history),
+each step approved separately. Every write went through the launcher. Output lines below are copied from the run outputs; only a harmless repeated
+catalog-lookup warning printed by maintenance (WARN Spark3Util "Failed to load catalog: <namespace>" with CATALOG_NOT_FOUND; the same warning
+appears in earlier lake.kk maintenance logs), Spark's "Pushing operators" planner messages and blank lines were removed, and long content checksums were shortened to their first 16 characters (shown with "…").
+Some lines were cut at a fixed width when they were first printed; they end mid-text. The complete logs are /home/jovyan/lake/logs/<run_id>.log
+in the lake volume (not part of this submission).
+
+==== 1. The defect
+A month run of 2025-12 on lake.kk (run r20261216T083110Z-e04b20; a speed experiment that was reverted afterwards, its code is not in jobs/)
+stopped while writing rejected_rows. Its output:
+  == before-state 08:30:53
+  MSNAP {'products': '020174', 'promotions': '482603', 'correction_list': '709835', 'order_line_exports': '447148', 'order_lines': '669596', 'rejected_rows': '446392', 'events': '427809', 'promotion_performance': '124613',
+  == month run 08:31:10 loadavg 1.11 0.41 0.27
+  MONTH run=r20261216T083110Z-e04b20 exit=1 wall=283s; 3-minute target (< 180 s): FAIL
+     [pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+     [pipeline] orders 2025-12: all months checked {'raw': 5310290, 'exports': 5310290, 'lines': 5089479, 'rejected': 0}; month slice: raw 321352 = exports 321352 + rejected 0; corrections in the month 0 (of 1884 applicable), discount to move 0
+     [pipeline] orders: all checks passed before writing: raw 5310290 (25 files) = exports 321352 + rejected 0 {}; exports 321352 = order_lines 321352 + superseded 0; clock_correction=on: 1369287 copies corrected; lines without category 0; corrections: list 1891 = applied 1884 + duplicate 2 + unmatched 5
+     Traceback (most recent call last):
+  STOPPED run (exit 1)
+  The exception in its log: ValidationException: Cannot delete file where some, but not all, rows match filter (...)
+
+What was recorded about the table before this run:
+  - lake.kk.rejected_rows was unpartitioned (spec 0 = []); current snapshot 1 file, 429,502 rows, 16.7 MB; 1,871 data files on disk
+    (all snapshots), read from the table metadata on 2026-12-16.
+  - The first maintenance run on lake.kk (Step D, task93_output.txt) compacted it: "rejected_rows: compacted 207 -> 1 files".
+  - Month runs on lake.kk had replaced rejected_rows slices successfully before that compaction (e.g. 2025-12, run r20261216T052549Z-246045,
+    task93_output.txt Step C). So each file then lay wholly inside or wholly outside each replacement filter. That was not a stated design rule;
+    it held because each write produced such files and all clickstream rejects fall in one month (2026-02). The 1,871 files were not checked one by one.
+  - After the compaction, the single file holds clickstream rows (2026-02) and correction rows (no month): K1's preflight below reads 1 data file;
+    its two partitions after the rewrite are clickstream/2026-02 429,495 rows and corrections/None 7 rows.
+
+==== 2. Code changes in jobs/pipeline.py (diff against the version before this repair; the reverted experiment left no difference)
+  Hunks: (a) REJECTED_PARTITION and ensure_rejected_rows added; (b) products_for, the lineage fix; (c) write_events and (d) write_orders call the guard.
+  336a337,358
+  > REJECTED_PARTITION = ["source", "period_month"]
+  >
+  >
+  > def ensure_rejected_rows(spark, table):
+  >     """rejected_rows layout (2026-12-16, ADR-002 C-3): partitioned by identity(source), identity(period_month), so every
+  >     replacement filter used by write_partial (source, or source + period_month) covers whole files, and compaction, which
+  >     never mixes partitions, can't put rows of different sources or months into one file. Before this the table was
+  >     unpartitioned; its files were single-month only by accident, and compacting them into one file broke every month
+  >     run and the full rebuild. Stops (TableSchemaMismatch) before any write if the layout or a file isn't right; an
+  >     existing unpartitioned table must be migrated first."""
+  >     spark.sql(f"CREATE TABLE IF NOT EXISTS {table} ({_ddl('rejected_rows')}) USING iceberg PARTITIONED BY (source, period_month)")
+  >     ensure_table(spark, table, schemas.CURATED["rejected_rows"])
+  >     # the CURRENT spec from Iceberg itself: DESCRIBE lists identity partitions differently from transforms (no "Part N" rows)
+  >     cur = spark._jvm.org.apache.iceberg.spark.Spark3Util.loadIcebergTable(spark._jsparkSession, table).spec()
+  >     spec = [f.name() for f in cur.fields() if str(f.transform()) == "identity"]
+  >     if spec != REJECTED_PARTITION or len(cur.fields()) != len(spec):
+  >         raise TableSchemaMismatch(f"{table}: partition fields {spec}, expected {REJECTED_PARTITION}: migrate the table first")
+  >     old = spark.sql(f"SELECT count(*) FROM {table}.files WHERE partition.source IS NULL").collect()[0][0]
+  >     if old:
+  >         raise TableSchemaMismatch(f"{table}: {old} data file(s) still in the old unpartitioned layout: the migration is incomplete")
+  >
+  >
+  872c894,908
+  <     psnap = spark.sql(f"SELECT snapshot_id, summary FROM {prod_table}.snapshots ORDER BY committed_at DESC LIMIT 1").collect()[0]
+  ---
+  >     # Lineage fix (2026-12-16): the current snapshot may be a maintenance commit (rewrite_manifests / rewrite_data_files,
+  >     # operation 'replace': same rows, no kk.catalogue_sha256 in its summary), which left month runs after maintenance with
+  >     # an empty catalogue checksum. Walk back along the current history: take the checksum from the newest snapshot that
+  >     # carries it, but only across 'replace' commits (data unchanged); any other commit without it -> empty, as before.
+  >     hist = spark.sql(f"""SELECT s.snapshot_id, s.operation, s.summary FROM {prod_table}.history h
+  >                          JOIN {prod_table}.snapshots s ON s.snapshot_id = h.snapshot_id
+  >                          WHERE h.is_current_ancestor ORDER BY h.made_current_at DESC""").collect()
+  >     sha = ""
+  >     for r in hist:
+  >         if (r.summary or {}).get("kk.catalogue_sha256"):
+  >             sha = r.summary["kk.catalogue_sha256"]
+  >             break
+  >         if r.operation != "replace":
+  >             break
+  >     psnap = {"snapshot_id": hist[0].snapshot_id, "summary": {**(hist[0].summary or {}), "kk.catalogue_sha256": sha}}
+  1037c1073
+  <     ensure_table(spark, rj_table, schemas.CURATED["rejected_rows"])
+  ---
+  >     ensure_rejected_rows(spark, rj_table)                          # partitioned layout + guard (ADR-002 C-3)
+  1122a1159
+  >     ensure_rejected_rows(spark, tables["rejected_rows"])       # partitioned layout + guard (ADR-002 C-3), before ensure_table
+
+==== 3. The migration job, exactly as executed by K1 (and by R6c after the tag-check fix below)
+  Not part of jobs/: a one-off, because a fresh build creates the partitioned table directly. Run as:
+    python /home/jovyan/work/jobs/launch.py rj_migrate.py <kk|probe> <tag name>
+  The only change between the first R6c attempt and this version is refs(): it now reads tags only (WHERE type = 'TAG').
+  | """rejected_rows migration (ADR-002 C-3, Option D, approved 2026-12-16): an EXISTING unpartitioned rejected_rows becomes
+  | partitioned by identity(source), identity(period_month), with its content unchanged.
+  | usage (through the launcher only): launch.py rj_migrate.py <namespace kk|probe> <tag name>
+  |   1. preflight: the table is NOT already partitioned that way (else stop: nothing done)
+  |   2. tag rejected_rows at its current snapshot (<tag name>, no max age): the way back
+  |   3. ADD PARTITION FIELD source, ADD PARTITION FIELD period_month (partition evolution: metadata only)
+  |   4. rewrite_data_files(rewrite-all): every data file rewritten into the new layout (one atomic 'replace' commit)
+  |   5. read-back checks against the tag; any difference -> exit 11"""
+  | import os, sys; sys.path.insert(0, "/home/jovyan/work/jobs")
+  | from kk import config
+  | from kk.spark import get_spark
+  | ns, tagname = sys.argv[1], sys.argv[2]; assert ns in ("kk", "probe")
+  | run_id = os.environ.get(config.ENV_RUN_ID)
+  | s = get_spark("kk-rj-migrate", write=True); q = lambda x: s.sql(x).collect()
+  | T = ["products","promotions","correction_list","order_line_exports","order_lines","rejected_rows","events","promotion_performance","pipeline_runs","reconciliation_log"]
+  | t = lambda n: f"lake.{ns}.{n}"; RJ = t("rejected_rows")
+  | def cur(n): return q(f"SELECT snapshot_id FROM {t(n)}.history WHERE is_current_ancestor ORDER BY made_current_at DESC LIMIT 1")[0][0]
+  | def fields():
+  |     sp = s._jvm.org.apache.iceberg.spark.Spark3Util.loadIcebergTable(s._jsparkSession, RJ).spec()   # current spec (Iceberg API)
+  |     return [f.name() if str(f.transform()) == "identity" else f"{f.transform()}({f.name()})" for f in sp.fields()]
+  | def refs(): return {n: sorted((r.name, r.type, r.snapshot_id) for r in q(f"SELECT name, type, snapshot_id FROM {t(n)}.refs WHERE type = 'TAG'")) for n in T}   # tags only: the main branch moves with every commit
+  | def stop(msg): print("MIGRATE STOP (exit 11):", msg, flush=True); s.stop(); sys.exit(11)
+  | # 1 preflight
+  | f0, n_files0 = fields(), q(f"SELECT count(*) FROM {RJ}.files")[0][0]
+  | print(f"MIGRATE preflight {ns}: rejected_rows partition fields {f0}, {n_files0} data file(s)", flush=True)
+  | if f0 == ["source", "period_month"] and not q(f"SELECT count(*) FROM {RJ}.files WHERE partition.source IS NULL")[0][0]:
+  |     stop("rejected_rows is already partitioned by source, period_month: nothing done")
+  | if f0:
+  |     stop(f"unexpected partition fields {f0}: nothing done")
+  | others0, refs0 = {n: cur(n) for n in T if n != "rejected_rows"}, refs()
+  | # 2 tag
+  | s0 = cur("rejected_rows"); q(f"ALTER TABLE {RJ} CREATE TAG `{tagname}` AS OF VERSION {s0}")
+  | print(f"MIGRATE tagged {tagname} = rejected_rows snapshot {s0}", flush=True)
+  | # 3 partition evolution
+  | q(f"ALTER TABLE {RJ} ADD PARTITION FIELD source"); q(f"ALTER TABLE {RJ} ADD PARTITION FIELD period_month")
+  | print(f"MIGRATE partition fields now {fields()}; snapshot unchanged by the evolution: {cur('rejected_rows') == s0}", flush=True)
+  | # 4 rewrite every file into the new layout
+  | prop = "spark.sql.iceberg.snapshot-property.run_id"; s.conf.set(prop, run_id)
+  | try:
+  |     rw = q(f"CALL lake.system.rewrite_data_files(table => '{RJ}', options => map('rewrite-all', 'true'))")[0]
+  | finally:
+  |     s.conf.unset(prop)
+  | s1 = cur("rejected_rows"); print(f"MIGRATE rewrite_data_files: {rw}; snapshot {s0} -> {s1}", flush=True)
+  | # 5 read-back
+  | a, b = f"{RJ} VERSION AS OF {s1}", f"{RJ} VERSION AS OF {s0}"
+  | diff = [q(f"SELECT count(*) FROM (SELECT * FROM {x} EXCEPT ALL SELECT * FROM {y})")[0][0] for x, y in ((a, b), (b, a))]
+  | n0, n1 = q(f"SELECT count(*) FROM {b}")[0][0], q(f"SELECT count(*) FROM {a}")[0][0]
+  | old_files = q(f"SELECT count(*) FROM {RJ}.files WHERE partition.source IS NULL")[0][0]
+  | parts = q(f"SELECT partition.source src, partition.period_month pm, count(*) files, sum(record_count) rows FROM {RJ}.files GROUP BY 1, 2 ORDER BY 1, 2")
+  | for p in parts: print(f"MIGRATE INFO partition source={p.src} period_month={p.pm}: {p.files} file(s), {p.rows:,} rows", flush=True)
+  | mixed = q(f"""SELECT count(*) FROM {RJ}.files WHERE readable_metrics.source.lower_bound <> readable_metrics.source.upper_bound
+  |               OR readable_metrics.period_month.lower_bound <> readable_metrics.period_month.upper_bound
+  |               OR (readable_metrics.period_month.null_value_count > 0 AND readable_metrics.period_month.null_value_count < record_count)""")[0][0]
+  | refs1 = refs(); new_ok = {n: [r for r in refs1[n] if r not in refs0[n]] for n in T}
+  | checks = {"rows unchanged": (n0, n1), "content unchanged (both ways)": ([0, 0], diff), "partition fields": (["source", "period_month"], fields()),
+  |           "files left in the old layout": (0, old_files), "files holding more than one source or month": (0, mixed),
+  |           "other tables' current snapshots unchanged": (others0, {n: cur(n) for n in others0}),
+  |           "earlier tags unchanged": (True, all(r in refs1[n] for n in T for r in refs0[n])),
+  |           "only new tag is the migration tag": ({"rejected_rows": [(tagname, "TAG", s0)]}, {n: v for n, v in new_ok.items() if v})}
+  | for name, (want, got) in checks.items():
+  |     print(f"MIGRATE {'PASS' if want == got else 'FAIL'} {name}: expected {want}, got {got}", flush=True)
+  | bad = [n for n, (w, g) in checks.items() if w != g]
+  | print(f"MIGRATE rejected_rows {s0} -> {s1}; RESULT {'PASS' if not bad else 'FAIL ' + str(bad)}", flush=True)
+  | s.stop(); sys.exit(11 if bad else 0)
+
+==== 4. Check methods (read-only Spark jobs run after each step; PASS/FAIL lines below come from them)
+  - Layout: partition fields read through Iceberg's API (Spark3Util.loadIcebergTable(...).spec()), not DESCRIBE, which lists identity partitions
+    differently; data files with partition.source NULL = old layout; files holding more than one source or month, from each file's lower/upper
+    bounds and null counts.
+  - Month run (r_check): before the run, each table's current snapshot id and tags are saved. After it: the run log shows started + succeeded and
+    reconciliation balances; for each written table the month's rows (or the whole table for small tables) are compared with the saved version
+    by EXCEPT ALL in both directions, run-id columns excluded ("diff a+b"); the data files of other months must be the same files; the reference
+    tables must be untouched; tags unchanged; layout; every corrected line has a correction_reason.
+  - Run comparison (r_recon): the reconciliation rows and each stage's STAGE RESULT equal those of an earlier run of the same month, ignoring at
+    any depth the run-specific fields (seconds, snapshot ids, run ids, the pre_corrections_<run_id> tag). The first version ignored them only at
+    the top level and reported a false failure (R1 below).
+  - Full rebuild (f_check): run log and reconciliation; stage results equal to a reference full rebuild; with the saved before-state, every
+    table's whole content compared with its version before the rebuild by EXCEPT ALL in both directions, run-id columns excluded.
+  - EXCEPTION, K4 events only: the 107,493,893 events of the full history were NOT compared row by row (an exact comparison of that size was not
+    practical in 6 GB). For each day, the row count and the sum of a 64-bit hash (xxhash64) of every column except the run id were compared:
+      fp = lambda df: {(r[0], r[1], str(r[2])) for r in df.groupBy(F.to_date("event_ts").alias("d")).agg(F.count("*"),
+                        F.sum(F.xxhash64(*sorted(df.columns)).cast("decimal(38,0)"))).collect()}
+    Equal fingerprints show that every day has the same number of rows and the same hash total: fingerprint equivalence. They are NOT a
+    mathematical proof that every row is identical; two different sets of rows could in principle give the same count and hash sum.
+    All other comparisons in this file, including events in R5 (dev), K2 and K3, are exact row comparisons.
+
+==== 5. Development copy (lake.probe, --dataset dev): rehearsal R1-R6
+---- First R1 attempt: stopped by a defect in the new guard (it read the partition spec from DESCRIBE, which shows no "Part" rows for identity
+     partitions). Fixed with approval to read the spec through Iceberg's API.
+  == R1 full rebuild (dev, probe) with the new layout 08:50:15
+  RUN r1: run=r20261216T085015Z-bce7d9 exit=12 wall=96s
+     stage reference 10.1 s
+     [pipeline] STOP (exit 12): lake.probe.rejected_rows: partition fields [], expected ['source', 'period_month']: migrate the table first. Nothing was written to this table.
+  STOPPED R1 run
+---- Second R1 attempt: the build succeeded; the check reported a false failure (run-specific fields one level down). Fixed with approval.
+  == R1 full rebuild (dev, probe) with the new layout 08:58:57
+  RUN r1: run=r20261216T085857Z-b71f86 exit=0 wall=317s
+     stage reference 8.9 s
+     stage orders 68.3 s
+     stage events 186.7 s
+     stage promotion_performance 20.3 s
+     [pipeline] replaced source IN ('orders', 'corrections') rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 8830717561819084598
+     [pipeline] replaced source = 'clickstream' rows of lake.probe.rejected_rows: 8242 rows, snapshot 3010040234117410561
+  LAYOUT current partition fields (Iceberg API): [('source', 'identity'), ('period_month', 'identity')]
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 0 source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  LAYOUT spec 0 source=corrections period_month=None: 1 file(s), 7 rows
+  LAYOUT rows ('clickstream', '2026-02', 8242)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 2
+  LAYOUT clickstream reject month: 2026-02
+  PASS run log [('started', 'full', 'dev'), ('succeeded', 'full', 'dev')]; reconciliation 9 equations (31 rows), all balanced True
+  PASS stage result events: equal to reference run r20261216T051753Z-38bfe9
+  FAIL stage result orders: equal to reference run r20261216T051753Z-38bfe9; diff {'corrections': ({'raw_rows': 35, 'list_rows': 35, 'applied': 28, 'duplicate_identical': 2, 'unmatched': 5, 'discount_delta': '2209.00', 'discount_delta_written': '2209.00', 'tag': 'pre_corrections_r20261216T051753Z-38bfe9', 'tag_snapshot_id': 787048
+  PASS stage result promotion_performance: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result reference: equal to reference run r20261216T051753Z-38bfe9
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines, without a reason 0
+  RESULT FAIL 1
+  STOPPED R1 check
+---- A first resume attempt did not start: the driver script had Windows line endings ("here-document ... delimited by end-of-file",
+     "syntax error: unexpected end of file"); nothing ran. Its output was overwritten by the resume below.
+---- Resume: R1 check, R2-R6c
+  == R1 full rebuild (dev, probe) with the new layout 09:06:15
+  R1 already run: r20261216T085857Z-b71f86 (resuming at its check)
+  LAYOUT current partition fields (Iceberg API): [('source', 'identity'), ('period_month', 'identity')]
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 0 source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  LAYOUT spec 0 source=corrections period_month=None: 1 file(s), 7 rows
+  LAYOUT rows ('clickstream', '2026-02', 8242)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 2
+  LAYOUT clickstream reject month: 2026-02
+  PASS run log [('started', 'full', 'dev'), ('succeeded', 'full', 'dev')]; reconciliation 9 equations (31 rows), all balanced True
+  PASS stage result events: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result orders: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result promotion_performance: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result reference: equal to reference run r20261216T051753Z-38bfe9
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines, without a reason 0
+  RESULT PASS
+  == R2 maintenance, then month 2025-12 09:06:51
+  RUN r2_maint: run=r20261216T090651Z-a55f61 exit=0 wall=117s
+     [maintain] run r20261216T090651Z-a55f61: APPLY on lake.probe, 10 tables; expire snapshots before 2026-12-09 09:06 (keep newest 5 and all tagged); orphan files older than 2026-12-13 09:06; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 2 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 2 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 32 data files, 0.2 MB, 1 snapshots, 0 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 32 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files prese
+     [maintain] order_line_exports: 24 data files, 2.4 MB, 1 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 2.4 MB; newest snapshot overwrite run_id r20261216T085857Z-b71f86; CHECK PASS (data unchanged True, tags unchanged True, tags readable
+  LAYOUT current partition fields (Iceberg API): [('source', 'identity'), ('period_month', 'identity')]
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 0 source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  LAYOUT spec 0 source=corrections period_month=None: 1 file(s), 7 rows
+  LAYOUT rows ('clickstream', '2026-02', 8242)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 2
+  MSNAP {'products': '209187', 'promotions': '053512', 'correction_list': '898539', 'order_line_exports': '561833', 'order_lines': '601148', 'rejected_rows': '197360', 'events': '513005', 'promotion_per
+  RUN r2_month: run=r20261216T090917Z-4151cd exit=0 wall=143s
+     stage orders 82.7 s
+     stage events 11.9 s
+     stage promotion_performance 29.5 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 2428554024205989752
+     [pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.probe.rejected_rows: 0 rows, snapshot 89354764620857146
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+  PASS run log [('started', 'month', '2025-12', 'dev'), ('succeeded', 'month', '2025-12', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 136,291 rows, diff 0+0 vs before; files of other months identical (698): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 1 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T090917Z-4151cd']}
+  RESULT PASS
+  == R3 month 2025-12, then maintenance 09:12:16
+  MSNAP {'products': '209187', 'promotions': '053512', 'correction_list': '149574', 'order_line_exports': '802862', 'order_lines': '409583', 'rejected_rows': '857146', 'events': '964496', 'promotion_per
+  RUN r3_month: run=r20261216T091230Z-b2afd0 exit=0 wall=149s
+     stage orders 86.8 s
+     stage events 13.7 s
+     stage promotion_performance 29.7 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 1008131580625574394
+     [pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.probe.rejected_rows: 0 rows, snapshot 5010459569021576138
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+  PASS run log [('started', 'month', '2025-12', 'dev'), ('succeeded', 'month', '2025-12', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 136,291 rows, diff 0+0 vs before; files of other months identical (698): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 2 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T091230Z-b2afd0']}
+  RESULT PASS
+  PASS reconciliation: 25 rows for the new run, identical to the previous month run (25 rows): True
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'curated', None, 136291, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'raw', None, 136291, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'duplicate_event_identical', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'price_unconvertible', 0, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'applied', None, 28, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'curated', None, 35, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'correction_no_matching_order_line', 5, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'duplicate_correction_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'curated', None, 35, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'flagged', 'duplicate_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'raw', None, 35, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'curated', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'history', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'superseded', None, 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'history', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'raw', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'customer_id_unparseable', 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'attributed', None, 6204, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'coded', None, 6427, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'not_calendar_promotion', None, 223, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'outside_window_or_scope', None, 0, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'curated', None, 74, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'source', None, 74, True)
+  PASS stage result events: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS stage result orders: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS stage result promotion_performance: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS affected promotions: ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]; previous run ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]
+  RESULT PASS
+  RUN r3_maint: run=r20261216T091551Z-fb0661 exit=0 wall=127s
+     [maintain] run r20261216T091551Z-fb0661: APPLY on lake.probe, 10 tables; expire snapshots before 2026-12-09 09:16 (keep newest 5 and all tagged); orphan files older than 2026-12-13 09:16; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 32 data files, 0.2 MB, 5 snapshots, 0 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 32 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files prese
+     [maintain] order_line_exports: 24 data files, 2.4 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 3 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 2.4 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files pr
+  LAYOUT current partition fields (Iceberg API): [('source', 'identity'), ('period_month', 'identity')]
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 0 source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  LAYOUT spec 0 source=corrections period_month=None: 1 file(s), 7 rows
+  LAYOUT rows ('clickstream', '2026-02', 8242)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 2
+  == R4 maintenance again, then month 2026-02 (the month holding the clickstream rejects) 09:18:15
+  RUN r4_maint: run=r20261216T091815Z-b38af3 exit=0 wall=118s
+     [maintain] run r20261216T091815Z-b38af3: APPLY on lake.probe, 10 tables; expire snapshots before 2026-12-09 09:18 (keep newest 5 and all tagged); orphan files older than 2026-12-13 09:18; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 1 data files, 0.0 MB, 7 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files presen
+     [maintain] order_line_exports: 24 data files, 2.4 MB, 4 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 2.4 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files pr
+  MSNAP {'products': '209187', 'promotions': '053512', 'correction_list': '290561', 'order_line_exports': '251677', 'order_lines': '986958', 'rejected_rows': '670543', 'events': '109744', 'promotion_per
+  RUN r4_month: run=r20261216T092027Z-9100dc exit=0 wall=167s
+     stage orders 91.5 s
+     stage events 28.6 s
+     stage promotion_performance 28.0 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2026-02') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 5750349031488673447
+     [pipeline] replaced source = 'clickstream' AND period_month = '2026-02' rows of lake.probe.rejected_rows: 8242 rows, snapshot 4689671568117673487
+     [pipeline] promotion_performance 2026-02: 4 affected promotion(s) ['FS2601C', 'FS2602A', 'FS2602B', 'FS2602C']; the other 70 recomputed and identical to the stored rows (proved before writing)
+  PASS run log [('started', 'month', '2026-02', 'dev'), ('succeeded', 'month', '2026-02', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 4,287 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 4,287 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 88,361 rows, diff 0+0 vs before; files of other months identical (701): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 3 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T092027Z-9100dc']}
+  RESULT PASS
+  == R5 maintenance, then full rebuild 09:23:49
+  RUN r5_maint: run=r20261216T092349Z-03193f exit=0 wall=127s
+     [maintain] run r20261216T092349Z-03193f: APPLY on lake.probe, 10 tables; expire snapshots before 2026-12-09 09:23 (keep newest 5 and all tagged); orphan files older than 2026-12-13 09:23; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 3 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 32 data files, 0.2 MB, 8 snapshots, 0 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 32 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files prese
+     [maintain] order_line_exports: 24 data files, 2.4 MB, 5 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 2.4 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files pr
+  MSNAP {'products': '209187', 'promotions': '053512', 'correction_list': '875957', 'order_line_exports': '782213', 'order_lines': '893419', 'rejected_rows': '569375', 'events': '871815', 'promotion_per
+  RUN r5_full: run=r20261216T092611Z-825445 exit=0 wall=318s
+     stage reference 8.9 s
+     stage orders 73.0 s
+     stage events 180.5 s
+     stage promotion_performance 20.9 s
+     [pipeline] replaced source IN ('orders', 'corrections') rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 182472056783665222
+     [pipeline] replaced source = 'clickstream' rows of lake.probe.rejected_rows: 8242 rows, snapshot 480712945966399855
+  PASS run log [('started', 'full', 'dev'), ('succeeded', 'full', 'dev')]; reconciliation 9 equations (31 rows), all balanced True
+  PASS stage result events: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result orders: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result promotion_performance: equal to reference run r20261216T051753Z-38bfe9
+  PASS stage result reference: equal to reference run r20261216T051753Z-38bfe9
+  PASS products: whole table 1,200 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS promotions: whole table 74 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS order_line_exports: whole table 106,023 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS order_lines: whole table 101,727 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS events: whole table 2,156,831 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS tags: 4 earlier tags unchanged True
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines, without a reason 0
+  RESULT PASS
+  == R6a fixture: probe.rejected_rows put into lake.kk's current state (unpartitioned, one file) 09:33:04
+  RUN r6_fixture: run=r20261216T093304Z-a09cde exit=0 wall=15s
+  LAYOUT current partition fields (Iceberg API): []
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 2 source=None period_month=None: 1 file(s), 8,249 rows
+  LAYOUT rows ('clickstream', '2026-02', 8242)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 1
+  == R6b negative test: a month run must STOP at the layout guard (exit 12) and write nothing 09:33:34
+  MSNAP {'products': '034727', 'promotions': '696833', 'correction_list': '713320', 'order_line_exports': '139634', 'order_lines': '052201', 'rejected_rows': '902848', 'events': '651723', 'promotion_per
+  RUN r6b_month: run=r20261216T093349Z-61b2cd exit=12 wall=82s
+     [pipeline] STOP (exit 12): lake.probe.rejected_rows: partition fields [], expected ['source', 'period_month']: migrate the table first. Nothing was written to this table.
+  MSNAP {'products': '034727', 'promotions': '696833', 'correction_list': '713320', 'order_line_exports': '139634', 'order_lines': '052201', 'rejected_rows': '902848', 'events': '651723', 'promotion_per
+  PASS negative test: tables changed ['pipeline_runs'] (only pipeline_runs allowed); tags changed []
+  PASS guard: STOP (exit 12): lake.probe.rejected_rows: partition fields [], expected ['source', 'period_month']: migrate the table first. Nothing was written to this table.
+  == R6c migration procedure (the K1 script) on probe 09:35:24
+  RUN r6c_migrate: run=r20261216T093524Z-855467 exit=11 wall=23s
+  MIGRATE preflight probe: rejected_rows partition fields [], 1 data file(s)
+  MIGRATE tagged pre_rejected_partition_probe = rejected_rows snapshot 176117269131902848
+  MIGRATE partition fields now ['source', 'period_month']; snapshot unchanged by the evolution: True
+  MIGRATE rewrite_data_files: Row(rewritten_data_files_count=1, added_data_files_count=2, rewritten_bytes_count=273576, failed_data_files_count=0, removed_delete_files_count=0); snapshot 176117269131902848 -> 8987869162219818389
+  MIGRATE PASS rows unchanged: expected 8249, got 8249
+  MIGRATE PASS content unchanged (both ways): expected [0, 0], got [0, 0]
+  MIGRATE PASS partition fields: expected ['source', 'period_month'], got ['source', 'period_month']
+  MIGRATE PASS files left in the old layout: expected 0, got 0
+  MIGRATE PASS files holding more than one source or month: expected 0, got 0
+  MIGRATE PASS other tables' current snapshots unchanged: expected {'products': 1251074993932034727, 'promotions': 3913148903640696833, 'correction_list': 762723345176713320, 'order_line_exports': 6937628474945139634, 'order_lines': 4189720979098052201, 'events': 4934335320029651723, 'promotion_perfor
+  MIGRATE FAIL earlier tags unchanged: expected True, got False
+  MIGRATE FAIL only new tag is the migration tag: expected {'rejected_rows': [('pre_rejected_partition_probe', 'TAG', 176117269131902848)]}, got {'rejected_rows': [('main', 'BRANCH', 8987869162219818389), ('pre_rejected_partition_probe', 'TAG', 176117269131902848)]}
+  MIGRATE rejected_rows 176117269131902848 -> 8987869162219818389; RESULT FAIL ['earlier tags unchanged', 'only new tag is the migration tag']
+  STOPPED R6c migration
+---- R6c reported 2 false failures: the tag checks counted the moving `main` branch. A read-only check at the time found all 5 earlier tags
+     unchanged and the only new tag pre_rejected_partition_probe. Fixed with approval (tags only); R6a-R6d rerun:
+  == R6a fixture: probe.rejected_rows put into lake.kk's current state (unpartitioned, one file) 09:48:04
+  RUN r6_fixture: run=r20261216T094804Z-eff180 exit=0 wall=24s
+  LAYOUT current partition fields (Iceberg API): []
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 2 source=None period_month=None: 1 file(s), 8,249 rows
+  LAYOUT rows ('clickstream', '2026-02', 8242)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 1
+  == R6b negative test: a month run must STOP at the layout guard (exit 12) and write nothing 09:48:53
+  MSNAP {'products': '034727', 'promotions': '696833', 'correction_list': '713320', 'order_line_exports': '139634', 'order_lines': '052201', 'rejected_rows': '847866', 'events': '651723', 'promotion_per
+  RUN r6b_month: run=r20261216T094912Z-a38e1a exit=12 wall=85s
+     [pipeline] STOP (exit 12): lake.probe.rejected_rows: partition fields [], expected ['source', 'period_month']: migrate the table first. Nothing was written to this table.
+  MSNAP {'products': '034727', 'promotions': '696833', 'correction_list': '713320', 'order_line_exports': '139634', 'order_lines': '052201', 'rejected_rows': '847866', 'events': '651723', 'promotion_per
+  PASS negative test: tables changed ['pipeline_runs'] (only pipeline_runs allowed); tags changed []
+  PASS guard: STOP (exit 12): lake.probe.rejected_rows: partition fields [], expected ['source', 'period_month']: migrate the table first. Nothing was written to this table.
+  == R6c migration procedure (the K1 script) on probe 09:50:52
+  RUN r6c_migrate: run=r20261216T095052Z-d961b5 exit=0 wall=25s
+  MIGRATE preflight probe: rejected_rows partition fields [], 1 data file(s)
+  MIGRATE tagged pre_rejected_partition_probe2 = rejected_rows snapshot 3725804774028847866
+  MIGRATE partition fields now ['source', 'period_month']; snapshot unchanged by the evolution: True
+  MIGRATE rewrite_data_files: Row(rewritten_data_files_count=1, added_data_files_count=2, rewritten_bytes_count=273604, failed_data_files_count=0, removed_delete_files_count=0); snapshot 3725804774028847866 -> 6135299531901568601
+  MIGRATE PASS rows unchanged: expected 8249, got 8249
+  MIGRATE PASS content unchanged (both ways): expected [0, 0], got [0, 0]
+  MIGRATE PASS partition fields: expected ['source', 'period_month'], got ['source', 'period_month']
+  MIGRATE PASS files left in the old layout: expected 0, got 0
+  MIGRATE PASS files holding more than one source or month: expected 0, got 0
+  MIGRATE PASS other tables' current snapshots unchanged: expected {'products': 1251074993932034727, 'promotions': 3913148903640696833, 'correction_list': 762723345176713320, 'order_line_exports': 6937628474945139634, 'order_lines': 4189720979098052201, 'events': 4934335320029651723, 'promotion_perfor
+  MIGRATE PASS earlier tags unchanged: expected True, got True
+  MIGRATE PASS only new tag is the migration tag: expected {'rejected_rows': [('pre_rejected_partition_probe2', 'TAG', 3725804774028847866)]}, got {'rejected_rows': [('pre_rejected_partition_probe2', 'TAG', 3725804774028847866)]}
+  MIGRATE rejected_rows 3725804774028847866 -> 6135299531901568601; RESULT PASS
+  == R6d month 2025-12 after the migration 09:51:17
+  MSNAP {'products': '034727', 'promotions': '696833', 'correction_list': '713320', 'order_line_exports': '139634', 'order_lines': '052201', 'rejected_rows': '568601', 'events': '651723', 'promotion_per
+  RUN r6d_month: run=r20261216T095131Z-52f9d5 exit=0 wall=149s
+     stage orders 85.4 s
+     stage events 13.7 s
+     stage promotion_performance 31.0 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 4135544720434430356
+     [pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.probe.rejected_rows: 0 rows, snapshot 5053628429172801225
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+  PASS run log [('started', 'month', '2025-12', 'dev'), ('succeeded', 'month', '2025-12', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 136,291 rows, diff 0+0 vs before; files of other months identical (698): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 7 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T095131Z-52f9d5']}
+  RESULT PASS
+  PASS reconciliation: 25 rows for the new run, identical to the previous month run (25 rows): True
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'curated', None, 136291, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'raw', None, 136291, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'duplicate_event_identical', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'price_unconvertible', 0, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'applied', None, 28, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'curated', None, 35, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'correction_no_matching_order_line', 5, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'duplicate_correction_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'curated', None, 35, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'flagged', 'duplicate_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'raw', None, 35, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'curated', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'history', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'superseded', None, 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'history', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'raw', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'customer_id_unparseable', 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'attributed', None, 6204, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'coded', None, 6427, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'not_calendar_promotion', None, 223, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'outside_window_or_scope', None, 0, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'curated', None, 74, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'source', None, 74, True)
+  FAIL stage result events: identical to the previous month run (timings and snapshot ids excluded): False diff {'kk.catalogue_sha256': ('', '698946d2e755935f…')}
+  FAIL stage result orders: identical to the previous month run (timings and snapshot ids excluded): False diff {'kk.catalogue_sha256': ('', '698946d2e755935f…')}
+  PASS stage result promotion_performance: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS affected promotions: ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]; previous run ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]
+  RESULT FAIL 2
+  STOPPED R6d recon
+---- The 2 FAILs above (kk.catalogue_sha256 empty in R3's run, filled in R6d's) revealed the lineage gap: every month run after maintenance
+     recorded an empty checksum, because maintenance makes the newest products snapshot a 'replace' without that property. Fixed in products_for
+     (section 2, hunk b) with approval, then tested:
+  == L1 maintenance (products gets a 'replace' snapshot without the checksum) 09:56:31
+  RUN l1_maint: run=r20261216T095631Z-fb22b9 exit=0 wall=143s
+     [maintain] run r20261216T095631Z-fb22b9: APPLY on lake.probe, 10 tables; expire snapshots before 2026-12-09 09:56 (keep newest 5 and all tagged); orphan files older than 2026-12-13 09:56; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 4 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 4 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 32 data files, 0.2 MB, 12 snapshots, 0 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 32 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files prese
+     [maintain] order_line_exports: 24 data files, 2.4 MB, 8 snapshots, 0 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 2.4 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files pr
+  newest snapshot replace
+  == L2 month 2025-12 after maintenance 09:58:54
+  MSNAP {'products': '857544', 'promotions': '822612', 'correction_list': '538791', 'order_line_exports': '940351', 'order_lines': '816161', 'rejected_rows': '675242', 'events': '568879', 'promotion_per
+  RUN l2_month: run=r20261216T095910Z-bb29b4 exit=0 wall=153s
+     stage orders 86.0 s
+     stage events 14.2 s
+     stage promotion_performance 30.6 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 8994943111306466102
+     [pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.probe.rejected_rows: 0 rows, snapshot 4357079344184460849
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+     orders catalogue_sha256: "kk.catalogue_sha256": "698946d2e755935f
+     events catalogue_sha256: "kk.catalogue_sha256": "698946d2e755935f
+  PASS run log [('started', 'month', '2025-12', 'dev'), ('succeeded', 'month', '2025-12', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 136,291 rows, diff 0+0 vs before; files of other months identical (698): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 8,242 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 8 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T095910Z-bb29b4']}
+  RESULT PASS
+  PASS reconciliation: 25 rows for the new run, identical to the previous month run (25 rows): True
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'curated', None, 136291, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'raw', None, 136291, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'duplicate_event_identical', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'price_unconvertible', 0, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'applied', None, 28, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'curated', None, 35, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'correction_no_matching_order_line', 5, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'duplicate_correction_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'curated', None, 35, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'flagged', 'duplicate_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'raw', None, 35, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'curated', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'history', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'superseded', None, 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'history', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'raw', None, 6523, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'customer_id_unparseable', 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'attributed', None, 6204, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'coded', None, 6427, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'not_calendar_promotion', None, 223, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'outside_window_or_scope', None, 0, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'curated', None, 74, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'source', None, 74, True)
+  PASS stage result events: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS stage result orders: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS stage result promotion_performance: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS affected promotions: ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]; previous run ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]
+  RESULT PASS
+  LINEAGE FIX PASS: r20261216T095910Z-bb29b4
+==== 6. Full history (lake.kk, --dataset history): K1-K4
+---- K1 migration (run through the launcher)
+  [launch] LOCK ACQUIRED run=r20261216T100447Z-b29f16 origin=terminal job=rj_migrate.py
+  MIGRATE preflight kk: rejected_rows partition fields [], 1 data file(s)
+  MIGRATE tagged pre_rejected_partition_20261216 = rejected_rows snapshot 9079292351309446392
+  MIGRATE partition fields now ['source', 'period_month']; snapshot unchanged by the evolution: True
+  MIGRATE rewrite_data_files: Row(rewritten_data_files_count=1, added_data_files_count=2, rewritten_bytes_count=16699180, failed_data_files_count=0, removed_delete_files_count=0); snapshot 9079292351309446392 -> 4165301496120922094
+  MIGRATE INFO partition source=clickstream period_month=2026-02: 1 file(s), 429,495 rows
+  MIGRATE INFO partition source=corrections period_month=None: 1 file(s), 7 rows
+  MIGRATE PASS rows unchanged: expected 429502, got 429502
+  MIGRATE PASS content unchanged (both ways): expected [0, 0], got [0, 0]
+  MIGRATE PASS partition fields: expected ['source', 'period_month'], got ['source', 'period_month']
+  MIGRATE PASS files left in the old layout: expected 0, got 0
+  MIGRATE PASS files holding more than one source or month: expected 0, got 0
+  MIGRATE PASS other tables' current snapshots unchanged: expected {'products': 480452391899020174, 'promotions': 831777827520482603, 'correction_list': 3373362501776886035, 'order_line_exports': 4736006596287335808, 'order_lines': 3809391620597262475, 'events': 1486627382855427809, 'promotion_performance': 1138677701892124613, 'pipeline_runs': 6695106614312607635, 'reconciliation_log': 7327573121489726298}, got {'products': 480452391899020174, 'promotions': 831777827520482603, 'correction_list': 3373362501776886035, 'order_line_exports': 4736006596287335808, 'order_lines': 3809391620597262475, 'events': 1486627382855427809, 'promotion_performance': 1138677701892124613, 'pipeline_runs': 6695106614312607635, 'reconciliation_log': 7327573121489726298}
+  MIGRATE PASS earlier tags unchanged: expected True, got True
+  MIGRATE PASS only new tag is the migration tag: expected {'rejected_rows': [('pre_rejected_partition_20261216', 'TAG', 9079292351309446392)]}, got {'rejected_rows': [('pre_rejected_partition_20261216', 'TAG', 9079292351309446392)]}
+  MIGRATE rejected_rows 9079292351309446392 -> 4165301496120922094; RESULT PASS
+---- K2 maintenance, then month 2025-12; compared with the last good December run before the defect (r20261216T052549Z-246045)
+  == K2a maintenance on lake.kk 10:06:47
+  RUN k2_maint: run=r20261216T100647Z-c989e3 exit=0 wall=240s
+     [maintain] run r20261216T100647Z-c989e3: APPLY on lake.kk, 10 tables; expire snapshots before 2026-12-09 10:06 (keep newest 5 and all tagged); orphan files older than 2026-12-13 10:06; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 11 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 11 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 200 data files, 1.2 MB, 18 snapshots, 3 tags; would compact 200 files in 1 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 200 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.1 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files pres
+     [maintain] order_line_exports: 24 data files, 109.8 MB, 18 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 109.8 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files
+  == K2b month 2025-12 on lake.kk (full history) 10:10:48
+  MSNAP {'products': '020174', 'promotions': '482603', 'correction_list': '023563', 'order_line_exports': '926492', 'order_lines': '024476', 'rejected_rows': '922094', 'events': '427809', 'promotion_per
+  RUN k2_month: run=r20261216T101108Z-6d449f exit=0 wall=647s
+     stage orders 370.3 s
+     stage events 85.1 s
+     stage promotion_performance 147.5 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 6625223497827859914
+     [pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.kk.rejected_rows: 0 rows, snapshot 681142953875760790
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+     orders catalogue_sha256: "kk.catalogue_sha256": "698946d2e755935f
+     events catalogue_sha256: "kk.catalogue_sha256": "698946d2e755935f
+  PASS run log [('started', 'month', '2025-12', 'history'), ('succeeded', 'month', '2025-12', 'history')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 1,891 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 321,352 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 321,352 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 6,785,351 rows, diff 0+0 vs before; files of other months identical (35): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 429,495 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 1884 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 42 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T101108Z-6d449f']}
+  RESULT PASS
+  PASS reconciliation: 25 rows for the new run, identical to the previous month run (25 rows): True
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'curated', None, 6785351, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'raw', None, 6785351, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'duplicate_event_identical', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'clickstream', 'raw = events + rejected', 'rejected', 'price_unconvertible', 0, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'applied', None, 1884, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'curated', None, 1891, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'correction_no_matching_order_line', 5, True)
+  INFO   ('month:2025-12', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'duplicate_correction_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'curated', None, 1891, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'flagged', 'duplicate_identical', 2, True)
+  INFO   ('month:2025-12', 'corrections', 'raw = correction_list', 'raw', None, 1891, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'curated', None, 321352, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'history', None, 321352, True)
+  INFO   ('month:2025-12', 'orders', 'order_line_exports = order_lines + superseded', 'superseded', None, 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'history', None, 321352, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'raw', None, 321352, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'customer_id_unparseable', 0, True)
+  INFO   ('month:2025-12', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'null_required_field', 0, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'attributed', None, 314524, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'coded', None, 325297, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'not_calendar_promotion', None, 10773, True)
+  INFO   ('month:2025-12', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'outside_window_or_scope', None, 0, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'curated', None, 74, True)
+  INFO   ('month:2025-12', 'promotions', 'promotions = promotion_performance', 'source', None, 74, True)
+  PASS stage result events: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS stage result orders: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS stage result promotion_performance: identical to the previous month run (timings and snapshot ids excluded): True
+  PASS affected promotions: ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]; previous run ["promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']"]
+  RESULT PASS
+  K2 PASS: r20261216T101108Z-6d449f
+---- K3 maintenance, then month 2026-02 (the month holding all clickstream rejects); no earlier February month run exists on lake.kk, so no run comparison
+  == K3a maintenance on lake.kk 10:25:45
+  RUN k3_maint: run=r20261216T102545Z-77b5da exit=0 wall=286s
+     [maintain] run r20261216T102545Z-77b5da: APPLY on lake.kk, 10 tables; expire snapshots before 2026-12-09 10:25 (keep newest 5 and all tagged); orphan files older than 2026-12-13 10:25; compaction: partitions with >= 5 files under 128 MB
+     [maintain] products: 1 data files, 0.0 MB, 11 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] products: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+     [maintain] promotions: 1 data files, 0.0 MB, 11 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] promotions: compacted 0 -> 0 files; manifests 0 -> 0; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present Tru
+     [maintain] correction_list: 200 data files, 1.2 MB, 21 snapshots, 3 tags; would compact 200 files in 1 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] correction_list: compacted 200 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.1 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files pres
+     [maintain] order_line_exports: 24 data files, 109.8 MB, 20 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+     [maintain] order_line_exports: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 109.8 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files
+  == K3b month 2026-02 on lake.kk (full history) 10:30:31
+  MSNAP {'products': '020174', 'promotions': '482603', 'correction_list': '645094', 'order_line_exports': '736501', 'order_lines': '378272', 'rejected_rows': '646461', 'events': '084753', 'promotion_per
+  RUN k3_month: run=r20261216T103046Z-21310c exit=0 wall=679s
+     stage orders 384.1 s
+     stage events 99.9 s
+     stage promotion_performance 160.3 s
+     [pipeline] replaced (source = 'orders' AND period_month = '2026-02') OR source = 'corrections' rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 7856779022675814132
+     [pipeline] replaced source = 'clickstream' AND period_month = '2026-02' rows of lake.kk.rejected_rows: 429495 rows, snapshot 4433888763721116668
+     [pipeline] promotion_performance 2026-02: 4 affected promotion(s) ['FS2601C', 'FS2602A', 'FS2602B', 'FS2602C']; the other 70 recomputed and identical to the stored rows (proved before writing)
+     orders catalogue_sha256: "kk.catalogue_sha256": "698946d2e755935f
+     events catalogue_sha256: "kk.catalogue_sha256": "698946d2e755935f
+  PASS run log [('started', 'month', '2026-02', 'history'), ('succeeded', 'month', '2026-02', 'history')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 1,891 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 209,168 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 209,168 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 4,419,701 rows, diff 0+0 vs before; files of other months identical (65): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO rejected_rows partition source=clickstream period_month=2026-02: 1 file(s), 429,495 rows
+  INFO rejected_rows partition source=corrections period_month=None: 1 file(s), 7 rows
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 1884 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 43 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T103046Z-21310c']}
+  RESULT PASS
+  [pipeline] orders 2026-02: all months checked {'raw': 5310290, 'exports': 5310290, 'lines': 5089479, 'rejected': 0}; month slice: raw 209168 = exports 209168 + rejected 0; corrections in the month 0 (of 1884 applicable), discount to move 0
+  [pipeline] orders: all checks passed before writing: raw 5310290 (25 files) = exports 209168 + rejected 0 {}; exports 209168 = order_lines 209168 + superseded 0; clock_correction=on: 1369287 copies corrected; lines without category 0; corrections: li
+  [pipeline] replaced (source = 'orders' AND period_month = '2026-02') OR source = 'corrections' rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 7856779022675814132
+  [pipeline] STAGE RESULT orders: {"raw_rows": 209168, "files": 25, "exports": 209168, "order_lines": 209168, "month": "2026-02", "corrections_applied_in_month": 0, "superseded": 0, "rejected": {}, "clock_corrected_copies": 1369287, "clock_end_guard":
+  [pipeline] events: all checks passed before writing: raw 4849196 {'new': 4849196} = events 4419701 + rejected 429495 {'duplicate_event_identical': 429495}; events without category 276440 (of which product_id null 276440) [events counts expected; veri
+  K3 PASS: r20261216T103046Z-21310c
+---- K4 full rebuild; stage results compared with the previous full rebuild r20261216T022519Z-055be7; events by fingerprint (section 4)
+  == K4 full rebuild of lake.kk (full history) 10:46:06
+  MSNAP {'products': '020174', 'promotions': '482603', 'correction_list': '025840', 'order_line_exports': '977413', 'order_lines': '689259', 'rejected_rows': '116668', 'events': '500860', 'promotion_per
+  RUN k4_full: run=r20261216T104629Z-365e7e exit=0 wall=1940s
+     stage reference 10.5 s
+     stage orders 416.8 s
+     stage events 1192.8 s
+     stage promotion_performance 172.5 s
+     [pipeline] replaced source IN ('orders', 'corrections') rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 2418304642304253503
+     [pipeline] replaced source = 'clickstream' rows of lake.kk.rejected_rows: 429495 rows, snapshot 2531018000488709278
+  LAYOUT current partition fields (Iceberg API): [('source', 'identity'), ('period_month', 'identity')]
+  LAYOUT DESCRIBE: []
+  LAYOUT spec 2 source=clickstream period_month=2026-02: 1 file(s), 429,495 rows
+  LAYOUT spec 2 source=corrections period_month=None: 1 file(s), 7 rows
+  LAYOUT rows ('clickstream', '2026-02', 429495)
+  LAYOUT rows ('corrections', None, 7)
+  LAYOUT data files: 2
+  LAYOUT clickstream reject month: 2026-02
+  PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+  PASS stage result events: equal to reference run r20261216T022519Z-055be7
+  PASS stage result orders: equal to reference run r20261216T022519Z-055be7
+  PASS stage result promotion_performance: equal to reference run r20261216T022519Z-055be7
+  PASS stage result reference: equal to reference run r20261216T022519Z-055be7
+  PASS products: whole table 1,200 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS promotions: whole table 74 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS correction_list: whole table 1,891 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS events: fingerprint (rows and row-hash sum per day, 732 days, 107,493,893 rows) equal to before the rebuild: True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before the rebuild (run ids excluded)
+  PASS tags: 44 earlier tags unchanged True
+  PASS rejected_rows layout: fields ['source', 'period_month']; files in the old layout 0; files mixing sources or months 0
+  PASS correction_reason: 1884 corrected lines, without a reason 0
+  RESULT PASS
+  K4 finished: r20261216T104629Z-365e7e
+==== 7. Summary
+  Development: R1-R6 and L1-L2 PASS after three check-script defects and one guard defect, each fixed with approval (above).
+  Full history: K1 PASS (38 s); K2 PASS, month 647 s; K3 PASS, month 679 s; K4 PASS, full rebuild 1,940 s (32.3 min).
+  Not achieved: the speed targets. One month takes 10.8-11.3 min against 3 min; the full rebuild 32.3 min against 20 min.
+  Not performed: the instructor's two incident drills and their post-mortems.
+
+==== 8. Read-only comparison: K4 (32.3 min) against the 29.3-minute median full rebuild (added 2026-12-16, after K4)
+  Nothing was run on Spark. Sources: the launcher records and run logs (/home/jovyan/lake/logs), the Spark event logs (/home/jovyan/lake/spark-events,
+  read with zstd and plain Python), and the events table's Iceberg metadata JSON. Jobs were assigned to pipeline stages by the last job finished
+  before each STAGE RESULT line in the run log.
+---- Every successful full-history rebuild (launcher records; stage seconds from STAGE RESULT)
+  r20261215T113330Z-1f5475 probe wall=3697 ref 9.3 / orders 385.6 / events 2985.8 / promo 181.6   (tuning experiment 3)
+  r20261215T130952Z-d34ebf probe wall=3620 ref 11.0 / orders 466.7 / events 2810.9 / promo 173.3  (experiment 4)
+  r20261215T152005Z-f9401b probe wall=2356 ref 8.5 / orders 359.2 / events 1657.6 / promo 202.5   (experiment 5)
+  r20261215T164031Z-81f735 probe wall=2822 ref 12.5 / orders 525.0 / events 1829.1 / promo 274.1  (experiment 6)
+  r20261215T180122Z-473349 probe wall=2168 ref 12.2 / orders 489.3 / events 1328.9 / promo 177.7  (baseline warm-up)
+  r20261215T191411Z-f8fb22 probe wall=2060 ref 15.6 / orders 464.1 / events 1260.5 / promo 150.7  (baseline 2)
+  r20261215T195337Z-b8ea9f probe wall=1755 ref 9.5 / orders 409.1 / events 1054.2 / promo 139.0   (baseline 3 = the 29.3-minute median)
+  r20261215T202751Z-1c139f probe wall=1723 ref 8.1 / orders 364.3 / events 1072.3 / promo 142.9   (baseline 4)
+  r20261215T212238Z-dc616f probe wall=1771 ref 9.8 / orders 369.2 / events 1079.3 / promo 169.1   (T2 B1)
+  r20261215T215718Z-ae80b9 probe wall=1768 ref 9.7 / orders 387.2 / events 1067.5 / promo 162.8   (T2 T64-1, shuffle partitions 64)
+  r20261215T223152Z-7d33d5 probe wall=1782 ref 9.3 / orders 398.6 / events 1076.7 / promo 162.8   (T2 B2)
+  r20261215T230625Z-9c6fa0 probe wall=1694 ref 9.5 / orders 352.0 / events 1048.4 / promo 152.5   (T2 T64-2, shuffle partitions 64)
+  r20261215T233939Z-e39372 probe wall=1702 ref 8.3 / orders 372.6 / events 1050.4 / promo 147.9   (T2 B3)
+  r20261216T022519Z-055be7 kk    wall=1760 ref 8.2 / orders 399.0 / events 1064.2 / promo 156.1   (the verified lake.kk history build)
+  r20261216T104629Z-365e7e kk    wall=1940 ref 10.5 / orders 416.8 / events 1192.8 / promo 172.5  (K4: first rebuild after the mid-lab change)
+  Wall = launcher end minus start, in seconds. The 8 runs from baseline 3 to the lake.kk build share the code before the mid-lab change.
+---- Per pipeline stage, from the event logs (task metrics summed per stage; job-wall is the sum of job durations, jobs can overlap)
+  ######## r20261215T195337Z-b8ea9f
+  AGG reference: jobs 46, job-wall 7 s, tasks 51, run 15 s, cpu 4 s, gc 0 s, max task 3.0 s, input 0.00 GB / 4,353 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,318 rec
+  AGG orders: jobs 125, job-wall 406 s, tasks 4691, run 1427 s, cpu 1151 s, gc 48 s, max task 21.6 s, input 3.44 GB / 125,491,171 rec, shuffle w 4.55 GB r 4.55 GB, spill mem 0.62 GB disk 0.05 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 41, job-wall 1069 s, tasks 15471, run 3887 s, cpu 3103 s, gc 121 s, max task 63.7 s, input 0.84 GB / 971,316,297 rec, shuffle w 10.80 GB r 10.80 GB, spill mem 8.17 GB disk 0.55 GB, output 1.80 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 62, job-wall 522 s, tasks 1263, run 517 s, cpu 362 s, gc 17 s, max task 10.5 s, input 0.01 GB / 158,390,050 rec, shuffle w 1.81 GB r 3.35 GB, spill mem 7.00 GB disk 1.72 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 1 s, tasks 10, run 2 s, cpu 0 s, gc 0 s, max task 0.4 s, input 0.00 GB / 4 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  TOPEV job 202: 340.8 s ?
+  TOPEV job 203: 227.4 s ?
+  TOPEV job 179: 137.6 s ?
+  TOPEV job 184: 73.8 s ?
+  TOPEV job 194: 54.7 s ?
+  TOPEV job 189: 50.8 s collect at /home/jovyan/work/jobs/pipeline.py:314
+  TOPEV job 172: 49.0 s ?
+  TOPEV job 181: 25.2 s ?
+  ######## r20261216T022519Z-055be7
+  AGG reference: jobs 46, job-wall 7 s, tasks 60, run 13 s, cpu 4 s, gc 1 s, max task 1.4 s, input 0.00 GB / 4,484 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,276 rec
+  AGG orders: jobs 125, job-wall 394 s, tasks 4691, run 1374 s, cpu 1109 s, gc 49 s, max task 25.2 s, input 3.44 GB / 125,491,297 rec, shuffle w 4.55 GB r 4.55 GB, spill mem 0.62 GB disk 0.05 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 41, job-wall 1087 s, tasks 15471, run 3907 s, cpu 3036 s, gc 124 s, max task 76.0 s, input 0.84 GB / 971,316,340 rec, shuffle w 10.80 GB r 10.80 GB, spill mem 7.79 GB disk 0.53 GB, output 1.80 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 62, job-wall 591 s, tasks 1263, run 577 s, cpu 407 s, gc 15 s, max task 10.6 s, input 0.01 GB / 158,390,083 rec, shuffle w 1.81 GB r 3.35 GB, spill mem 7.07 GB disk 1.74 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 0 s, tasks 10, run 1 s, cpu 0 s, gc 0 s, max task 0.3 s, input 0.00 GB / 48 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  TOPEV job 202: 360.2 s ?
+  TOPEV job 203: 232.0 s ?
+  TOPEV job 179: 122.6 s ?
+  TOPEV job 184: 72.4 s ?
+  TOPEV job 194: 54.7 s ?
+  TOPEV job 172: 52.6 s ?
+  TOPEV job 189: 47.2 s collect at /home/jovyan/work/jobs/pipeline.py:314
+  TOPEV job 181: 33.3 s ?
+  ######## r20261216T104629Z-365e7e
+  AGG reference: jobs 44, job-wall 7 s, tasks 47, run 9 s, cpu 4 s, gc 0 s, max task 1.6 s, input 0.00 GB / 4,503 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,275 rec
+  AGG orders: jobs 132, job-wall 412 s, tasks 4706, run 1436 s, cpu 1144 s, gc 53 s, max task 24.7 s, input 3.51 GB / 130,580,943 rec, shuffle w 4.58 GB r 4.58 GB, spill mem 0.62 GB disk 0.05 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 46, job-wall 1214 s, tasks 15574, run 4390 s, cpu 3375 s, gc 159 s, max task 71.7 s, input 0.84 GB / 971,316,408 rec, shuffle w 10.83 GB r 10.83 GB, spill mem 7.88 GB disk 0.54 GB, output 1.68 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 62, job-wall 755 s, tasks 1414, run 648 s, cpu 413 s, gc 21 s, max task 9.2 s, input 0.01 GB / 158,390,109 rec, shuffle w 1.81 GB r 3.35 GB, spill mem 7.57 GB disk 1.82 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 0 s, tasks 10, run 1 s, cpu 0 s, gc 0 s, max task 0.2 s, input 0.00 GB / 83 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  TOPEV job 211: 374.1 s ?
+  TOPEV job 212: 303.1 s ?
+  TOPEV job 187: 142.1 s ?
+  TOPEV job 192: 84.5 s ?
+  TOPEV job 180: 58.4 s ?
+  TOPEV job 202: 58.2 s ?
+  TOPEV job 197: 50.2 s collect at /home/jovyan/work/jobs/pipeline.py:314
+  TOPEV job 189: 30.5 s ?
+  (TOPEV = the slowest jobs of the events stage. The job numbers differ between the code versions; the job pairs below were matched by position and
+   by task count, shuffle size and output.)
+---- Events stage, matched jobs (29.3-minute run -> K4): wall / executor run time
+  file listing (9,199 tasks)                 J172 49.0 s / 7 s        -> J180 58.4 s / 8 s
+  de-duplication sort (303 tasks, 0.78 GB)   J179 137.6 s / 547 s     -> J187 142.1 s / 566 s
+  count jobs (200 tasks)                     J180+J181 24.9+25.2 s    -> J188+J189 29.7+30.5 s
+  candidate pass (303 tasks, 0.19 GB)        J184 73.8 s / 293 s      -> J192 84.5 s / 335 s
+  collect at pipeline.py:314 (303 tasks)     J189 50.8 s / 202 s      -> J197 50.2 s / 199 s
+  count (503 tasks)                          J194 54.7 s / 211 s      -> J202 58.2 s / 226 s
+  shuffle before the write (503 tasks, 9.8 GB written)  J202 340.8 s / 1,354 s  -> J211 374.1 s / 1,490 s
+  events write (overwrite; 107,493,893 rows) J203 227.4 s / 898 s, 36 tasks -> J212 303.1 s / 1,187 s, 31 tasks
+  rejected_rows write (429,495 rows)         J205 7.4 s, 503 tasks    -> J214 3.3 s (503 tasks, 0.03 GB shuffle) + J215 1.9 s (1 task)
+  new in K4: products_for history walk J176-J179 (0.0 s each); ensure_rejected_rows file check J207 (0.0 s)
+  read-back check of the written snapshot    J210 9.7 s               -> J220 5.4 s
+---- Events table, Iceberg snapshot summaries (lake.kk events metadata; the 29.3-minute run's lake.probe table no longer exists, so the lake.kk build
+     on the same earlier code is shown)
+  r20261216T022519Z-055be7 overwrite added-data-files 37 added-records 107493893 added-files-size 1918475464 changed-partition-count 26 total-data-files 37
+  r20261216T104629Z-365e7e overwrite added-data-files 732 added-records 107493893 added-files-size 1787367537 changed-partition-count 756 total-data-files 732
+  current spec id 1, specs [[('event_ts_month', 'month')], [('event_ts_day', 'day')]]
+---- Spark properties (SparkListenerEnvironmentUpdate) of the 29.3-minute run, the lake.kk build and K4, excluding app ids, host and port
+  property differences: {}   common: spark.master local[*], spark.driver.memory 4g, shuffle partitions and adaptive execution at Spark's defaults
+---- Reading
+  Measured: K4 is the first full-history rebuild with daily events partitions (732 files instead of 37). The events write and the shuffle before it
+  account for about +109 s of the +139 s in events; promotions ran 151 more tasks for the same records; orders read 5,089,479 more records
+  (correction_reason, added by the mid-lab change). The rejected_rows repair costs about 2 s less than before. Inputs and Spark settings are the same.
+  Not measured: other load on the Windows host during K4; the cost of overwriting a table that holds history and tags.
+  Not established: whether the difference repeats; there is one run on the current code.

@@ -1,0 +1,183 @@
+
+====================================================================================================
+C1 second writer cannot acquire while the first owns the lock
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 15   (log 01_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 1   (log 02_hold.log)
+    [hold pid=46277 t=1797243658.350] LOCK ACQUIRED
+    [hold pid=46277 t=1797243673.350] LOCK RELEASING
+    [hold pid=46278 t=1797243658.638] LOCK BUSY
+
+====================================================================================================
+C2a crash of the owner (SIGKILL whole process) releases the lock
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 120   (log 03_hold.log)
+  $ kill -9 -46311   (owner process group)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 1   (log 04_hold.log)
+    [hold pid=46311 t=1797243673.403] LOCK ACQUIRED
+    [hold pid=46312 t=1797243673.711] LOCK ACQUIRED
+    [hold pid=46312 t=1797243674.711] LOCK RELEASING
+
+====================================================================================================
+C2b Spark owner: SIGKILL only the driver JVM while the Python driver holds the lock and keeps calling Spark
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py spark_hold   (log 05_spark_hold.log)
+  group before: [['46321', '46321', 'java'], ['46372', '46321', 'python3']]
+  $ kill -9 46321   (JVM only)
+  lock free after JVM kill: True (after 0.5s); group now: [['46321', '46321', 'java']]
+    [spark_hold pid=46372 t=1797243684.543] LOCK ACQUIRED, working
+
+====================================================================================================
+C3 hung owner (SIGSTOP): lock is NOT reclaimable while the owner is alive; resumes and releases normally
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 12   (log 06_hold.log)
+  $ kill -STOP 46511
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 1   (log 07_hold.log)
+  $ kill -CONT 46511
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 1   (log 08_hold.log)
+    [hold pid=46511 t=1797243690.231] LOCK ACQUIRED
+    [hold pid=46511 t=1797243702.231] LOCK RELEASING
+    [hold pid=46512 t=1797243690.516] LOCK BUSY
+    [hold pid=46545 t=1797243702.290] LOCK ACQUIRED
+    [hold pid=46545 t=1797243703.290] LOCK RELEASING
+
+====================================================================================================
+C4 near-simultaneous acquisition: 10 rounds x 8 processes started together
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 09_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 10_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 11_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 12_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 13_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 14_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 15_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 16_hold.log)
+  round 1: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 17_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 18_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 19_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 20_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 21_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 22_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 23_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 24_hold.log)
+  round 2: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 25_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 26_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 27_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 28_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 29_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 30_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 31_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 32_hold.log)
+  round 3: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 33_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 34_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 35_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 36_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 37_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 38_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 39_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 40_hold.log)
+  round 4: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 41_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 42_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 43_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 44_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 45_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 46_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 47_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 48_hold.log)
+  round 5: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 49_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 50_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 51_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 52_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 53_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 54_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 55_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 56_hold.log)
+  round 6: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 57_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 58_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 59_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 60_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 61_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 62_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 63_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 64_hold.log)
+  round 7: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 65_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 66_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 67_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 68_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 69_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 70_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 71_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 72_hold.log)
+  round 8: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 73_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 74_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 75_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 76_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 77_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 78_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 79_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 80_hold.log)
+  round 9: acquired=1 busy=7
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 81_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 82_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 83_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 84_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 85_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 86_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 87_hold.log)
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 2   (log 88_hold.log)
+  round 10: acquired=1 busy=7
+
+====================================================================================================
+C5 release after a successful run
+  $ python /home/jovyan/work/evidence/probe_writer_lock_worker.py hold 1   (log 89_hold.log)
+  lock free after owner exited: True
+    [hold pid=46683 t=1797243724.055] LOCK ACQUIRED
+    [hold pid=46683 t=1797243725.055] LOCK RELEASING
+
+====================================================================================================
+C6 publication under the lock: normal run, crash after tags, crash after pointer, recovery
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py publish r1 none   (log 90_publish.log)
+    [publish pid=46746 t=1797243739.704] LOCK ACQUIRED
+    [publish pid=46746 t=1797243750.674] PUBLISHED and LOCK RELEASED
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py publish r2 after_tags   (log 91_publish.log)
+  second publisher while r2 holds the lock:
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py publish rX none   (log 92_publish.log)
+    [publish pid=47561 t=1797243785.721] LOCK BUSY - not publishing
+  $ kill -9 -47147   (crash after tags, before pointer)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 93_state.log)
+    [state pid=47746 t=1797243810.048] STATE {"pointer": [[1, "r1"]], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-A"], ["writer", "owner-B"]], "t_a": {"b_r2": 452203640740959819, "run_r2": 452203640740959819, "main": 7356845646098650950, "run_r1": 7356845646098650950}, "t_b": {"b_r2": 1610477942314966875, "run_r2": 1610477942314966875, "main": 1145219571207021696, "run_r1": 1145219571207021696}}
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py recover   (log 94_recover.log)
+    [recover pid=48037 t=1797243821.358] LOCK ACQUIRED
+    [recover pid=48037 t=1797243829.616] POINTER rows 1 distinct seq 1 latest (1, 'r1', {'lake.probe.t_b': 1145219571207021696, 'lake.probe.t_a': 7356845646098650950})
+    [recover pid=48037 t=1797243830.164] INTEGRITY lake.probe.t_a: snapshot exists True; tag matches True
+    [recover pid=48037 t=1797243830.729] INTEGRITY lake.probe.t_b: snapshot exists True; tag matches True
+    [recover pid=48037 t=1797243831.183] RESULT actions ['lake.probe.t_a: dropped branch b_r2', 'lake.probe.t_a: dropped tag run_r2', 'lake.probe.t_b: dropped branch b_r2', 'lake.probe.t_b: dropped tag run_r2'] | main == pointer snapshot: {'t_a': True, 't_b': True}
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 95_state.log)
+    [state pid=48369 t=1797243855.326] STATE {"pointer": [[1, "r1"]], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-B"], ["writer", "owner-A"]], "t_a": {"main": 7356845646098650950, "run_r1": 7356845646098650950}, "t_b": {"main": 1145219571207021696, "run_r1": 1145219571207021696}}
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py publish r3 after_pointer   (log 96_publish.log)
+  $ kill -9 -48602   (crash after pointer, before main moved)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 97_state.log)
+    [state pid=49043 t=1797243895.882] STATE {"pointer": [[1, "r1"], [2, "r3"]], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-A"], ["writer", "owner-B"]], "t_a": {"run_r3": 75660290736114887, "main": 7356845646098650950, "b_r3": 75660290736114887, "run_r1": 7356845646098650950}, "t_b": {"run_r3": 7282242144139440283, "main": 1145219571207021696, "b_r3": 7282242144139440283, "run_r1": 1145219571207021696}}
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py recover   (log 98_recover.log)
+    [recover pid=49344 t=1797243906.541] LOCK ACQUIRED
+    [recover pid=49344 t=1797243914.324] POINTER rows 2 distinct seq 2 latest (2, 'r3', {'lake.probe.t_b': 7282242144139440283, 'lake.probe.t_a': 75660290736114887})
+    [recover pid=49344 t=1797243914.747] INTEGRITY lake.probe.t_a: snapshot exists True; tag matches True
+    [recover pid=49344 t=1797243915.452] INTEGRITY lake.probe.t_b: snapshot exists True; tag matches True
+    [recover pid=49344 t=1797243915.965] RESULT actions ['lake.probe.t_a: completed main move', 'lake.probe.t_a: dropped finished branch b_r3', 'lake.probe.t_b: completed main move', 'lake.probe.t_b: dropped finished branch b_r3'] | main == pointer snapshot: {'t_a': True, 't_b': True}
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 99_state.log)
+    [state pid=49677 t=1797243938.156] STATE {"pointer": [[1, "r1"], [2, "r3"]], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-A"], ["writer", "owner-B"]], "t_a": {"run_r3": 75660290736114887, "main": 75660290736114887, "run_r1": 7356845646098650950}, "t_b": {"run_r3": 7282242144139440283, "main": 7282242144139440283, "run_r1": 1145219571207021696}}
+
+====================================================================================================
+C7 maintenance (compaction) honouring the lock while a run owns it
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py publish r4 hold_after   (log 100_publish.log)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py maintenance   (log 101_maintenance.log)
+    [maintenance pid=50396 t=1797243976.627] LOCK BUSY - maintenance skipped; main snapshot unchanged True
+  $ kill -9 -49915   (end the holder; publication already complete)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py maintenance   (log 102_maintenance.log)
+    [maintenance pid=50614 t=1797243992.965] LOCK ACQUIRED
+    [maintenance pid=50614 t=1797243996.032] RESULT rewrite output [(2, 1, 1832, 0, 0)] | main changed True
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 103_state.log)
+    [state pid=50881 t=1797244018.582] STATE {"pointer": [[1, "r1"], [2, "r3"], [3, "r4"]], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-A"], ["writer", "owner-B"]], "t_a": {"run_r3": 75660290736114887, "main": 227323147681455928, "run_r4": 8930509919797870149, "run_r1": 7356845646098650950}, "t_b": {"run_r3": 7282242144139440283, "main": 8763189949367684410, "run_r4": 8763189949367684410, "run_r1": 1145219571207021696}}

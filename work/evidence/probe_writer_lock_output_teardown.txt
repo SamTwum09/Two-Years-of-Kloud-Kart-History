@@ -1,0 +1,2 @@
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py teardown   (log 01_teardown.log)
+    [teardown pid=51221 t=1797244051.102] namespaces now []

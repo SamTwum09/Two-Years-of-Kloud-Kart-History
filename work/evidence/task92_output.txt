@@ -1,0 +1,496 @@
+Task 9.2 - part 1: investigation of the full-history facts and the clock-boundary guard, 2026-12-15.
+Read-only on the raw history (pyarrow on the files covering the dates; no Spark), plus one pipeline run of the orders stage into lake.probe.
+lake.kk not written. No full rebuild, no timed run (blocked: see the guard result).
+
+==== A/B/C. events before 2024-10-01, 10-16 July 2025, promotions near the edges
+=== A. events before 2024-10-01 (full history)
+  events with event_ts < 2024-10-01: 113  (2024-09-30 23:19:26 .. 2024-09-30 23:59:42)
+  by file: {'year=2024/month=09/part-00000.parquet': 10, 'year=2024/month=10/part-00000.parquet': 103}
+  by event_type: {'page_view': 99, 'cart_add': 14}
+  sessions with an event before midnight: 25; of those, continuing after 2024-10-01 00:00: 25
+  files whose footer min event_ts < 2024-10-01: ['year=2024/month=09/part-00000.parquet', 'year=2024/month=10/part-00000.parquet']
+  order lines with order_ts < 2024-10-01: 0; min order_ts all exports 2024-10-01 00:01:57, max 2026-09-30 23:59:42
+  dev for comparison: earliest event 2024-10-01 00:01:06; earliest order 2024-10-01 00:53:56
+=== B. 11-15 July 2025 (full history), counts per day; events by layout; orders raw and app-corrected (-1 h in the F-08 window)
+  events 2025-07-10: old 122,314  new 0
+  events 2025-07-11: old 233,231  new 0
+  events 2025-07-12: old 258  new 0
+  events 2025-07-13: old 0  new 87
+  events 2025-07-14: old 0  new 119,783
+  events 2025-07-15: old 0  new 117,267
+  events on 12-13 July by hour: {('2025-07-12', 0, 'old'): 258, ('2025-07-13', 23, 'new'): 87}
+  order lines 2025-07-10 (recorded): app 2467, web 2692, other 606; corrected-time total 5778
+  order lines 2025-07-11 (recorded): app 4513, web 4891, other 1066; corrected-time total 10469
+  order lines 2025-07-12 (recorded): app 71, web 0, other 0; corrected-time total 0
+  order lines 2025-07-14 (recorded): app 2430, web 2727, other 634; corrected-time total 5876
+  order lines 2025-07-15 (recorded): app 2421, web 2655, other 507; corrected-time total 5498
+  order lines per day, June-August 2025: median 5,895, min 71
+=== C. promotions near the edges (from promotions.csv)
+  FS2410A: 2024-10-07 20:00:00 .. 2024-10-07 22:00:00 (Mon)
+  FS2410B: 2024-10-14 20:00:00 .. 2024-10-14 22:00:00 (Mon)
+  FS2410C: 2024-10-17 10:00:00 .. 2024-10-17 12:00:00 (Thu)
+  FS2411A: 2024-11-02 18:00:00 .. 2024-11-02 20:00:00 (Sat)
+  FS2411B: 2024-11-13 10:00:00 .. 2024-11-13 12:00:00 (Wed)
+  FS2411C: 2024-11-20 12:00:00 .. 2024-11-20 14:00:00 (Wed)
+  BLACKFRI24: 2024-11-29 00:00:00 .. 2024-11-30 00:00:00 (Fri)
+  FS2506A: 2025-06-03 21:00:00 .. 2025-06-03 23:00:00 (Tue)
+  FS2506B: 2025-06-21 18:00:00 .. 2025-06-21 20:00:00 (Sat)
+  FS2506C: 2025-06-29 18:00:00 .. 2025-06-29 20:00:00 (Sun)
+  FS2507A: 2025-07-05 20:00:00 .. 2025-07-05 22:00:00 (Sat)
+  FS2507B: 2025-07-09 12:00:00 .. 2025-07-09 14:00:00 (Wed)
+  FS2507C: 2025-07-11 12:00:00 .. 2025-07-11 14:00:00 (Fri)
+  FS2508A: 2025-08-07 12:00:00 .. 2025-08-07 14:00:00 (Thu)
+  FS2508B: 2025-08-08 18:00:00 .. 2025-08-08 20:00:00 (Fri)
+  FS2508C: 2025-08-23 19:00:00 .. 2025-08-23 21:00:00 (Sat)
+  FS2509A: 2025-09-14 21:00:00 .. 2025-09-14 23:00:00 (Sun)
+
+==== D. app order lines at the F-08 clock boundaries (full history vs dev)
+== history: app order lines 2,282,800
+  guard hour [2025-03-01 00:00:00, +1h): 0 app line(s); exports []; times []
+    nearest app lines outside the guard hour: last before 2025-02-28 23:55:28, first after 2025-03-01 01:02:25
+  guard hour [2026-05-01 00:00:00, +1h): 118 app line(s); exports ['2026-05-02', '2026-06-02']; times ['2026-05-01 00:00:19', '2026-05-01 00:01:05', '2026-05-01 00:01:05', '2026-05-01 00:01:20', '2026-05-01 00:01:20', '2026-05-01 00:02:03']
+    nearest app lines outside the guard hour: last before 2026-04-30 23:59:18, first after 2026-05-01 01:01:00
+  app lines stamped 2025-02-01 00:xx: 38; filed in the export covering the previous month: 0
+  app lines stamped 2025-03-01 00:xx: 0; filed in the export covering the previous month: 0
+  app lines stamped 2025-04-01 00:xx: 78; filed in the export covering the previous month: 78
+  app lines stamped 2026-04-01 00:xx: 74; filed in the export covering the previous month: 74
+  app lines stamped 2026-05-01 00:xx: 118; filed in the export covering the previous month: 76
+  app lines stamped 2026-06-01 00:xx: 33; filed in the export covering the previous month: 0
+== dev: app order lines 45,714
+  guard hour [2025-03-01 00:00:00, +1h): 0 app line(s); exports []; times []
+    nearest app lines outside the guard hour: last before 2025-02-28 23:09:49, first after 2025-03-01 07:07:24
+  guard hour [2026-05-01 00:00:00, +1h): 0 app line(s); exports []; times []
+    nearest app lines outside the guard hour: last before 2026-04-30 23:38:59, first after 2026-05-01 02:19:29
+  app lines stamped 2025-02-01 00:xx: 3; filed in the export covering the previous month: 0
+  app lines stamped 2025-03-01 00:xx: 0; filed in the export covering the previous month: 0
+  app lines stamped 2025-04-01 00:xx: 0; filed in the export covering the previous month: 0
+  app lines stamped 2026-04-01 00:xx: 3; filed in the export covering the previous month: 3
+  app lines stamped 2026-05-01 00:xx: 0; filed in the export covering the previous month: 0
+  app lines stamped 2026-06-01 00:xx: 0; filed in the export covering the previous month: 0
+
+==== E. the 118 app lines in the 2026-05-01 00:00-01:00 guard hour, by the export that holds them
+in the export covering April (2026-05-02): 76, recorded 2026-05-01 00:01:05 .. 2026-05-01 00:58:50
+in the export covering May (2026-06-02):   42, recorded 2026-05-01 00:00:19 .. 2026-05-01 00:58:49
+clean split by recorded time: False
+orders (distinct order_id) in each group: April 42, May 27
+lines present in both exports: 0
+
+==== F. pipeline confirmation: --stage orders --dataset history --namespace probe (through the launcher)
+[launch] LOCK ACQUIRED run=r20261215T082728Z-d749dd origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 9257 files, 0 failures, 0 value problems
+[pipeline] STOP (exit 11): orders: 118 app line(s) inside a clock-boundary guard hour (C2), e.g. [{'order_id': 'KK-3175840', 'line_no': 1, 'order_ts': datetime.datetime(2026, 5, 1, 0, 39, 28), 'src_file': 'orders/export_date=2026-06-02/part-00000.parquet'}, {'order_id': 'KK-3175952', 'line_no': 1, 'order_ts': datetime.datetime(2026, 5, 1, 0, 47, 48), 'src_file': 'orders/export_date=2026-06-02/part-00000.parquet'}, {'order_id': 'KK-3176008', 'line_no': 1, 'order_ts': datetime.datetime(2026, 5, 1, 0, 24, 51), 'src_file': 'orders/export_date=2026-06-02/part-00000.parquet'}, {'order_id': 'KK-3176240', 'line_no': 1, 'order_ts': datetime.datetime(2026, 5, 1, 0, 22, 57), 'src_file': 'orders/export_
+[launch] RELEASED run=r20261215T082728Z-d749dd: failed (job exit 11); exit 11
+  launcher exit 11 in 179 s; nothing written to data tables (stop before writes); lake.probe (run log only) dropped afterwards; lake.kk untouched
+
+######## Task 9.2 part 2 (2026-12-15): decisions A (END guard hour: a line is placed by the export that holds it) and B (tag the dev build before any full-history write), then the untuned baseline
+
+==== Decision A unit test: end_guard_tiebreak on synthetic rows (no lake access)
+[pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 1, 'copies': 1, 'corrected_export_2026-05-02': 1, 'kept_export_2026-06-02': 0}
+PASS only April export -> corrected: ('ok', ['A#1'])
+[pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 1, 'copies': 1, 'corrected_export_2026-05-02': 0, 'kept_export_2026-06-02': 1}
+PASS only May export -> kept: ('ok', [])
+[pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 3, 'copies': 3, 'corrected_export_2026-05-02': 2, 'kept_export_2026-06-02': 1}
+PASS mixed lines placed separately: ('ok', ['A#1', 'A#2'])
+PASS same line in April and May exports -> stop: ('stop', 'orders: END guard hour [2026-05-01 00:00:00, +1h): 1 app line(s) in BOTH exports 2026-05-02 and 2026-06-02, 0 in another export; the export tie-breaker (decisio')
+PASS another export only -> stop: ('stop', 'orders: END guard hour [2026-05-01 00:00:00, +1h): 0 app line(s) in BOTH exports 2026-05-02 and 2026-06-02, 1 in another export; the export tie-breaker (decisio')
+PASS April plus another export -> stop: ('stop', 'orders: END guard hour [2026-05-01 00:00:00, +1h): 0 app line(s) in BOTH exports 2026-05-02 and 2026-06-02, 1 in another export; the export tie-breaker (decisio')
+[pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 0, 'copies': 0, 'corrected_export_2026-05-02': 0, 'kept_export_2026-06-02': 0}
+PASS no guard-hour lines -> nothing: ('ok', [])
+RESULT PASS
+
+==== Decision A integration (lake.probe; dropped afterwards)
+dev full rebuild into probe: exit 0 in 313 s
+[launch] LOCK ACQUIRED run=r20261215T084619Z-6ca9d2 origin=terminal job=pipeline.py
+[pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 0, 'copies': 0, 'corrected_export_2026-05-02': 0, 'kept_export_2026-06-02': 0}
+[launch] RELEASED run=r20261215T084619Z-6ca9d2: succeeded; exit 0
+PASS dev regression (decision A code): row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+SNAPS {'products': 8793895711739640185, 'promotions': 5441171282197708977, 'correction_list': 449217573904531610, 'events': 7341511550209866125, 'order_line_exports': 7549170461128890683, 'order_lines': 2880923881388448497, 'rejected_rows': 363630317225889413, 'promotion_performance': 5444337027582313883}
+drop probe exit 0
+history orders stage into probe: exit 0 in 582 s
+[launch] LOCK ACQUIRED run=r20261215T085307Z-140e7a origin=terminal job=pipeline.py
+[pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+[pipeline] orders: all checks passed before writing: raw 5310290 (25 files) = exports 5310290 + rejected 0 {}; exports 5310290 = order_lines 5089479 + superseded 220811; clock_correction=on: 1369287 copies corrected; lines without category 0; corrections: list 1891 = applied 1884 + duplicate 2 + unmatched 5, discount to move 347582.51
+[launch] RELEASED run=r20261215T085307Z-140e7a: succeeded; exit 0
+GUARD {'export_date': datetime.date(2026, 5, 2), 'clock_corrected': True, 'n': 76, 'r0': datetime.datetime(2026, 5, 1, 0, 1, 5), 'r1': datetime.datetime(2026, 5, 1, 0, 58, 50), 'u0': datetime.datetime(2026, 4, 30, 23, 1, 5), 'u1': datetime.datetime(2026, 4, 30, 23, 58, 50)}
+GUARD {'export_date': datetime.date(2026, 6, 2), 'clock_corrected': False, 'n': 42, 'r0': datetime.datetime(2026, 5, 1, 0, 0, 19), 'r1': datetime.datetime(2026, 5, 1, 0, 58, 49), 'u0': datetime.datetime(2026, 5, 1, 0, 0, 19), 'u1': datetime.datetime(2026, 5, 1, 0, 58, 49)}
+CORRECTED copies {'c': 1369287, 'e': 76, 'w': 1369211}
+LINES by month Apr/May 2026 [{'m': '2026-04', 'n': 234760}, {'m': '2026-05', 'n': 247538}]
+drop probe exit 0
+NAMESPACES ['kk']
+INTEG_DONE
+
+==== Decision B demonstration (lake.probe.tag_demo; dropped afterwards)
+DEMO expire_snapshots result [{'deleted_data_files_count': 0, 'deleted_position_delete_files_count': 0, 'deleted_equality_delete_files_count': 0, 'deleted_manifest_files_count': 1, 'deleted_manifest_lists_count': 1, 'deleted_statistics_files_count': 0}]
+DEMO snapshots left [3035184843777685338, 1462851324788160204] tagged 3035184843777685338
+DEMO PASS: after overwrite + append + expire_snapshots(retain_last=1): main 11 rows ['full']; tag 3 rows ['dev']
+DEMO namespaces now ['kk']
+
+==== Decision B: tag dev_build_20261215 on every lake.kk table, verified before any full-history write
+TABLES 10 ['correction_list', 'events', 'order_line_exports', 'order_lines', 'pipeline_runs', 'products', 'promotion_performance', 'promotions', 'reconciliation_log', 'rejected_rows']
+PASS correction_list: tag -> snapshot 226873927985008475 (= current dev snapshot 226873927985008475), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS correction_list: read through the tag = today's dev table: 35 rows, checksum 5428245568010911627
+PASS events: tag -> snapshot 2499370402057731637 (= current dev snapshot 2499370402057731637), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS events: read through the tag = today's dev table: 2,156,831 rows, checksum -5142085214490338792265, 25 monthly checksums equal
+PASS order_line_exports: tag -> snapshot 9141025471270561907 (= current dev snapshot 9141025471270561907), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS order_line_exports: read through the tag = today's dev table: 106,023 rows, checksum 1893360668570987507540, 24 monthly checksums equal
+PASS order_lines: tag -> snapshot 8782330806584841897 (= current dev snapshot 8782330806584841897), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS order_lines: read through the tag = today's dev table: 101,727 rows, checksum -1686439544761041211149, 24 monthly checksums equal
+PASS pipeline_runs: tag -> snapshot 7155078612354936089 (= current dev snapshot 7155078612354936089), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS pipeline_runs: read through the tag = today's dev table: 34 rows, checksum -24687624649010832729
+PASS products: tag -> snapshot 9131900654694333155 (= current dev snapshot 9131900654694333155), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS products: read through the tag = today's dev table: 1,200 rows, checksum 1236874688435820156
+PASS promotion_performance: tag -> snapshot 1328413544854075112 (= current dev snapshot 1328413544854075112), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS promotion_performance: read through the tag = today's dev table: 74 rows, checksum -2841533228121081969
+PASS promotions: tag -> snapshot 9155509238838264588 (= current dev snapshot 9155509238838264588), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS promotions: read through the tag = today's dev table: 74 rows, checksum 17405924061604258264
+PASS reconciliation_log: tag -> snapshot 1229149008222134276 (= current dev snapshot 1229149008222134276), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS reconciliation_log: read through the tag = today's dev table: 157 rows, checksum -73730983707430562095
+PASS rejected_rows: tag -> snapshot 6005930401800646012 (= current dev snapshot 6005930401800646012), type TAG, max_reference_age None (none = never expires), table expiry properties none
+PASS rejected_rows: read through the tag = today's dev table: 8,249 rows, checksum -94240737839188094381
+RESULT PASS
+
+==== Baseline, full rebuild COLD (fresh Spark session; the OS file cache is not cleared, so not a fully cold system)
+  Revised protocol (decision owner, 2026-12-15): full 1 cold + 3 warm; 2025-12 1 cold + 3 warm; 2026-03 x1 (+ Finance proof); 2025-07 x1 (+ migration proof).
+SNAP saved /tmp/kk_92b/snap_dev.json
+RUN full cold run=r20261215T090627Z-5c6dc5 exit=52 wall=2337s
+   stage reference 9.7 s
+   stage orders 381.9 s
+   [pipeline] gate PASS (exit 0): 9257 files, 0 failures, 0 value problems
+   [pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+STOPPED: full cold failed
+MEASURE_DONE
+  timings.tsv:
+  scenario	run	run_id	exit	wall_s	start_utc	end_utc
+  full	cold	r20261215T090627Z-5c6dc5	52	2337	09:06:27	09:45:24
+  failure lines from the job log:
+  26/12/15 09:17:12 WARN MemoryStore: Not enough space to cache rdd_727_1 in memory! (computed 515.7 MiB so far)
+  26/12/15 09:19:19 WARN MemoryStore: Not enough space to cache rdd_727_1 in memory! (computed 515.7 MiB so far)
+  26/12/15 09:35:24 WARN MemoryStore: Not enough space to cache rdd_727_1 in memory! (computed 3.0 MiB so far)
+  26/12/15 09:35:56 WARN MemoryStore: Not enough space to cache rdd_727_1 in memory! (computed 3.0 MiB so far)
+  26/12/15 09:36:50 WARN MemoryStore: Not enough space to cache rdd_727_1 in memory! (computed 49.6 MiB so far)
+  26/12/15 09:37:25 WARN MemoryStore: Not enough space to cache rdd_727_1 in memory! (computed 49.6 MiB so far)
+  MemoryStore warnings (cache did not fit): 1053; sort spill messages: 1079
+
+==== Spark UI evidence (history server REST API, app local-1797325719155)
+stages 185; status counts {'FAILED': 1, 'COMPLETE': 184}
+totals: input 100,108 MB, shuffle read 13,129 MB, shuffle write 14,623 MB, spill memory 31,124 MB, spill disk 7,985 MB, executor run 8,212 s, GC 555 s
+top 12 stages by wall time (id, status, wall s, tasks, input, shuffle read, shuffle write, spill mem, spill disk, run s, gc s, start UTC):
+  328 COMPLETE 1148s tasks 303 in 23 MB shR 0 MB shW 0 MB spillM 0 MB spillD 0 MB run 4589s gc 337.165s @09:16:16
+  338 COMPLETE 228s tasks 303 in 17,751 MB shR 0 MB shW 7,412 MB spillM 15,380 MB spillD 5,587 MB run 906s gc 41.843s @09:37:24
+  340 COMPLETE 97s tasks 200 in 0 MB shR 7,412 MB shW 1,061 MB spillM 0 MB spillD 0 MB run 386s gc 3.18s @09:41:12
+  349 FAILED 81s tasks 303 in 3,668 MB shR 0 MB shW 1,494 MB spillM 4,736 MB spillD 1,260 MB run 252s gc 9.229s @09:44:00
+  343 COMPLETE 70s tasks 19 in 0 MB shR 1,061 MB shW 0 MB spillM 10,368 MB spillD 1,090 MB run 262s gc 2.386s @09:42:49
+  332 COMPLETE 54s tasks 303 in 17,751 MB shR 0 MB shW 0 MB spillM 0 MB spillD 0 MB run 208s gc 39.01s @09:35:56
+  327 COMPLETE 50s tasks 9199 in 0 MB shR 0 MB shW 0 MB spillM 0 MB spillD 0 MB run 7s gc 5.918s @09:15:25
+  64 COMPLETE 49s tasks 9 in 0 MB shR 0 MB shW 0 MB spillM 0 MB spillD 0 MB run 189s gc 13.786s @09:09:01
+  144 COMPLETE 37s tasks 200 in 0 MB shR 329 MB shW 0 MB spillM 0 MB spillD 0 MB run 148s gc 9.001s @09:11:22
+  335 COMPLETE 34s tasks 303 in 17,751 MB shR 0 MB shW 0 MB spillM 0 MB spillD 0 MB run 131s gc 22.228s @09:36:50
+  289 COMPLETE 32s tasks 20 in 0 MB shR 0 MB shW 965 MB spillM 0 MB spillD 0 MB run 121s gc 6.277s @09:13:26
+  329 COMPLETE 32s tasks 303 in 17,751 MB shR 0 MB shW 0 MB spillM 0 MB spillD 0 MB run 122s gc 34.312s @09:35:24
+failed: [(349, 'FAILED', 81.0, 303, 3846042379, 0, 1567069231, 4966053568, 1320925200, 251.855, 9.229, '09:44:00')]
+settings: {'spark.driver.memory': '4g', 'spark.executor.memory': '(default)', 'spark.master': 'local[*]', 'spark.sql.shuffle.partitions': '(default)', 'spark.sql.adaptive.enabled': '(default)', 'spark.memory.fraction': '(default)', 'spark.sql.files.maxPartitionBytes': '(default)', 'spark.memory.offHeap.enabled': '(default)'}
+executor (driver, local mode): [('driver', '2,278 MB', 4, 140)]
+
+==== lake.kk after the failed run (read-only)
+STATE correction_list: main MOVED (snapshot 5481032729154586649, overwrite, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:13:19.788000); rows now 1,891 (dev 35)
+STATE events: main = dev tag (snapshot 2499370402057731637, overwrite, run_id r20261214T183020Z-750731, 2026-12-14 18:35:09.325000); rows now 2,156,831 (dev 2,156,831)
+STATE order_line_exports: main MOVED (snapshot 198529834573204542, overwrite, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:12:39.709000); rows now 5,310,290 (dev 106,023)
+STATE order_lines: main MOVED (snapshot 2485888172916414113, overwrite, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:13:14.559000); rows now 5,089,479 (dev 101,727)
+STATE pipeline_runs: main MOVED (snapshot 5568621928163952592, append, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:08:50.749000); rows now 35 (dev 34)
+STATE products: main MOVED (snapshot 1692915120706615244, overwrite, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:09:00.137000); rows now 1,200 (dev 1,200)
+STATE promotion_performance: main = dev tag (snapshot 1328413544854075112, overwrite, run_id r20261214T183913Z-281e6c, 2026-12-14 18:40:44.517000); rows now 74 (dev 74)
+STATE promotions: main MOVED (snapshot 252164229392337848, overwrite, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:09:00.480000); rows now 74 (dev 74)
+STATE reconciliation_log: main = dev tag (snapshot 1229149008222134276, append, run_id r20261214T183913Z-281e6c, 2026-12-14 18:40:45.421000); rows now 157 (dev 157)
+STATE rejected_rows: main MOVED (snapshot 2433863012880168218, overwrite, run_id r20261215T090627Z-5c6dc5, 2026-12-15 09:13:24.433000); rows now 8,249 (dev 8,249)
+RUNLOG r20261215T090627Z-5c6dc5: events [('started', 'all', None)]; reconciliation rows 0
+
+==== dev build through its tag after the failed run
+PASS correction_list: tag still -> 226873927985008475; main now 5481032729154586649 (moved); dev build through the tag: 35 rows, checksum equal True
+PASS events: tag still -> 2499370402057731637; main now 2499370402057731637 (unchanged); dev build through the tag: 2,156,831 rows, checksum equal True
+PASS order_line_exports: tag still -> 9141025471270561907; main now 198529834573204542 (moved); dev build through the tag: 106,023 rows, checksum equal True
+PASS order_lines: tag still -> 8782330806584841897; main now 2485888172916414113 (moved); dev build through the tag: 101,727 rows, checksum equal True
+PASS pipeline_runs: tag still -> 7155078612354936089; main now 5568621928163952592 (moved); dev build through the tag: 34 rows, checksum equal True
+PASS products: tag still -> 9131900654694333155; main now 1692915120706615244 (moved); dev build through the tag: 1,200 rows, checksum equal True
+PASS promotion_performance: tag still -> 1328413544854075112; main now 1328413544854075112 (unchanged); dev build through the tag: 74 rows, checksum equal True
+PASS promotions: tag still -> 9155509238838264588; main now 252164229392337848 (moved); dev build through the tag: 74 rows, checksum equal True
+PASS reconciliation_log: tag still -> 1229149008222134276; main now 1229149008222134276 (unchanged); dev build through the tag: 157 rows, checksum equal True
+PASS rejected_rows: tag still -> 6005930401800646012; main now 2433863012880168218 (moved); dev build through the tag: 8,249 rows, checksum equal True
+RESULT PASS
+
+==================== lake.kk transition to the full history (procedure approved by the decision owner 2026-12-16; runs 2026-12-16 UTC) ====================
+Conditions: experiment 6 code; default shuffle partitions 200 (no override); preserve 10 dev_build_20261215 + 4 pre_corrections tags; stop on any failure (no automatic retry,
+  rollback or recovery); accept the launcher end event for the failed run; tag history_build_20261216 after verification; transition time informational only; no dataset guard.
+==== Pre-S1 check: do the two rejected_rows replacements remove the existing dev rejects? (actual code, then a test in lake.probe with the real function)
+  Code: rejected_rows is written only by write_partial() = writeTo(table).overwrite(<filter>) in one commit. Only three source values are ever written:
+  'clickstream' (events stage), 'orders' and 'corrections' (orders stage). Full-mode filters: orders stage "source IN ('orders', 'corrections')", events stage "source = 'clickstream'":
+  together they cover every source value. lake.kk had 0 rows with another or NULL source, so no row could survive both replacements.
+  lake.kk's own history (same code): each full build's two commits replaced first the corrections rows, then the clickstream rows, of the previous run (6 snapshots shown).
+  KK partitioning: unpartitioned
+  KK current sources: [('clickstream', 'r20261214T183020Z-750731', 8242), ('corrections', 'r20261215T090627Z-5c6dc5', 7)] | other/NULL source rows: 0
+  KK history of rejected_rows (each snapshot: source, run, rows):
+     overwrite by 37d4dd: [('clickstream', '37d4dd', 8242), ('corrections', '37d4dd', 7)]
+     overwrite by 1a529d: [('clickstream', '37d4dd', 8242), ('corrections', '1a529d', 7)]
+     overwrite by bb073e: [('clickstream', 'bb073e', 8242), ('corrections', '1a529d', 7)]
+     overwrite by 750731: [('clickstream', 'bb073e', 8242), ('corrections', '750731', 7)]
+     overwrite by 750731: [('clickstream', '750731', 8242), ('corrections', '750731', 7)]
+     overwrite by 5c6dc5: [('clickstream', '750731', 8242), ('corrections', '5c6dc5', 7)]
+  TEST A_like_kk: start [('clickstream', 'r20261214T183020Z-750731', 8242), ('corrections', 'r20261215T090627Z-5c6dc5', 7)]; data files 52
+     after orders-stage replacement : [('clickstream', 'r20261214T183020Z-750731', 8242), ('corrections', 'HIST_TEST', 7)]
+     after events-stage replacement : [('clickstream', 'HIST_TEST', 100), ('corrections', 'HIST_TEST', 7)]
+  RESULT A_like_kk: PASS: dev rows left 0; table = exactly the replacement rows: True (107 rows)
+  TEST B_one_mixed_file: start [('clickstream', 'r20261214T183020Z-750731', 8242), ('corrections', 'r20261215T090627Z-5c6dc5', 7)]; data files 1
+  Variant B (deliberately harder: dev rows of both sources in ONE data file) was refused by Iceberg, nothing written:
+    ValidationException: Cannot delete file where some, but not all, rows match filter ref(name="source") in ("orders", "corrections").
+  So the operation either removes every matching row or fails loudly; it never leaves matching rows behind. lake.kk's files: 200 clickstream-only + 7 corrections-only (0 mixed), 0 delete files,
+  i.e. the variant A case, which passed. Test objects in lake.probe dropped through the launcher.
+==== S0 (read-only, 02:23 UTC)
+  S0 02:23:51
+  "state": "released"
+  spark processes: 0
+  warehouse: kk
+  SPARK_SUBMIT_OPTS=[]
+  RAW history: files on disk 9257, manifest entries 9257, hash mismatches/missing 0
+  RAW dev: files on disk 9226, manifest entries 9226, hash mismatches/missing 0
+  event logs: 136
+  SNAP products: current 1692915120706615244; snapshots 9; tags ['dev_build_20261215']; rows 1,200
+  SNAP promotions: current 252164229392337848; snapshots 9; tags ['dev_build_20261215']; rows 74
+  SNAP correction_list: current 5481032729154586649; snapshots 9; tags ['dev_build_20261215']; rows 1,891
+  SNAP order_line_exports: current 198529834573204542; snapshots 10; tags ['dev_build_20261215']; rows 5,310,290
+  SNAP order_lines: current 2485888172916414113; snapshots 14; tags ['dev_build_20261215', 'pre_corrections_r20261214T173141Z-37d4dd', 'pre_corrections_r20261214T174201Z-1a529d', 'pre_corrections_r20261214T183020Z-750731', 'pre_corrections_r20261215T090627Z-5c6dc5']; rows 5,089,479
+  SNAP rejected_rows: current 2433863012880168218; snapshots 18; tags ['dev_build_20261215']; rows 8,249
+  SNAP events: current 2499370402057731637; snapshots 8; tags ['dev_build_20261215']; rows 2,156,831
+  SNAP promotion_performance: current 1328413544854075112; snapshots 2; tags ['dev_build_20261215']; rows 74
+  SNAP pipeline_runs: current 5568621928163952592; snapshots 30; tags ['dev_build_20261215']; rows 35
+  SNAP reconciliation_log: current 1229149008222134276; snapshots 14; tags ['dev_build_20261215']; rows 157
+  SNAP written /tmp/kk_93/tr_T0.json
+  removed check event log
+  preserved project files hashed (12-char prefixes, .env excluded): 62; T0 set and fingerprints of the current state and of all 14 tagged versions saved (temporary working folder, tr_T0.json).
+==== S1 (writes lake.kk; informational timing only, not a performance result)
+  S1 start 02:25:19
+  S1 exit 0 wall 1760s end 02:54:39 run r20261216T022519Z-055be7
+  stage reference 8.2 s
+  stage orders 399.0 s
+  stage events 1064.2 s
+  stage promotion_performance 156.1 s
+  [pipeline] events: read-back of snapshot 6508351676341372913 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+  [pipeline] replaced lake.kk.correction_list: 1891 rows with match_status, snapshot 8439766385075835739
+  [pipeline] replaced lake.kk.events: 107493893 rows, snapshot 6508351676341372913
+  [pipeline] replaced lake.kk.order_line_exports: 5310290 rows, snapshot 2818949685464681622
+  [pipeline] replaced lake.kk.order_lines: 5089479 rows (uncorrected), snapshot 6882495305041314061
+  [pipeline] replaced lake.kk.products: 1200 rows, snapshot 8346702714766461961
+  [pipeline] replaced lake.kk.promotion_performance: 74 rows, snapshot 6866434813190889350
+  [pipeline] replaced lake.kk.promotions: 74 rows, snapshot 5815362812626861359
+  [pipeline] replaced source = 'clickstream' rows of lake.kk.rejected_rows: 429495 rows, snapshot 6495150029418270607
+  [pipeline] replaced source IN ('orders', 'corrections') rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 4617382729880004462
+  [pipeline] tagged pre_corrections_r20261216T022519Z-055be7 = snapshot 6882495305041314061; MERGE applied 1884 corrections, snapshot 7966194628273751910
+  cache warnings 0; out-of-memory 0
+==== S2 (read-only verification, 02:55 UTC)
+  S2 02:55:04
+  SNAP products: current 8346702714766461961; snapshots 10; tags ['dev_build_20261215']; rows 1,200
+  SNAP promotions: current 5815362812626861359; snapshots 10; tags ['dev_build_20261215']; rows 74
+  SNAP correction_list: current 8439766385075835739; snapshots 10; tags ['dev_build_20261215']; rows 1,891
+  SNAP order_line_exports: current 2818949685464681622; snapshots 11; tags ['dev_build_20261215']; rows 5,310,290
+  SNAP order_lines: current 7966194628273751910; snapshots 16; tags ['dev_build_20261215', 'pre_corrections_r20261214T173141Z-37d4dd', 'pre_corrections_r20261214T174201Z-1a529d', 'pre_corrections_r20261214T183020Z-750731', 'pre_corrections_r20261215T090627Z-5c6dc5', 'pre_corrections_r20261216T022519Z-
+  SNAP rejected_rows: current 6495150029418270607; snapshots 20; tags ['dev_build_20261215']; rows 429,502
+  SNAP events: current 6508351676341372913; snapshots 9; tags ['dev_build_20261215']; rows 107,493,893
+  SNAP promotion_performance: current 6866434813190889350; snapshots 3; tags ['dev_build_20261215']; rows 74
+  SNAP pipeline_runs: current 8605704137135297985; snapshots 33; tags ['dev_build_20261215']; rows 38
+  SNAP reconciliation_log: current 7679094726371039125; snapshots 15; tags ['dev_build_20261215']; rows 188
+  SNAP written /tmp/kk_93/tr_S2.json
+  PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full', 'history'), ('succeeded', 'full', 'history')]
+  PASS every raw clickstream row accounted for per month (independent pyarrow count): 26 months, raw 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatches {}
+  PASS fingerprints of every data table in lake.kk (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 groups', 'promotion_performance': '74 rows / 1 groups'}; differing {}
+  PASS rejected_rows holds only this full-history run's rows (no dev rejects left): [('clickstream', 'r20261216T022519Z-055be7', 429495), ('corrections', 'r20261216T022519Z-055be7', 7)]
+  PASS current version of all 8 data tables written by r20261216T022519Z-055be7: all
+  PASS pipeline_runs: every pre-transition row still present (missing 0); rows added 3
+  PASS reconciliation_log: every pre-transition row still present (missing 0); rows added 31
+  PASS failed run …5c6dc5 now has an end event (launcher-generated): [('started', None), ('failed', 'failed (job exit 52)')]
+     LAYOUT live data files: {'events': 37, 'order_lines': 24, 'order_line_exports': 24} (probe reference: events 37, order_lines 24, order_line_exports 24)
+  PASS file layout matches the verified probe builds: {'events': 37, 'order_lines': 24, 'order_line_exports': 24}
+  PASS preserved tags: 14 tags compared with T0 (same version id, same all-column fingerprint): dev_build_20261215 10/10, earlier pre_corrections 4/4; changed []
+  PASS only new tag is the run's own pre_corrections tag (by design): {'order_lines': ['pre_corrections_r20261216T022519Z-055be7']}
+  PASS no unreferenced data files in any lake.kk table: none
+  RESULT PASS
+  RAW history: files on disk 9257, manifest entries 9257, hash mismatches/missing 0
+  RAW dev: files on disk 9226, manifest entries 9226, hash mismatches/missing 0
+  event logs from S0 missing now: 0
+  warehouse: kk
+  "state": "released"
+  spark processes: 0
+  HASHES: all 62 preserved project files unchanged (code, config, evidence, decisions, findings, notebooks, resources)
+==== S3 (tag history_build_20261216): FAILED before any write, 03:00 UTC. STOPPED as the approved plan required; not retried.
+  Cause: my command omitted the script argument (the S2 snapshot file): IndexError in tr_tag.py line 5, before any SQL; launcher run r20261216T030039Z-d5a810 exit 1, lock released.
+  AFTER S3 FAILURE: current versions = S2: True | contents = S2: True | refs = S2: True
+  No history_build_20261216 tag exists on any table. lake.kk holds the verified full-history build; the follow-up check script also had a bug of mine (KeyError on the 'main' branch) and will be corrected.
+==== State: lake.kk = verified full-history build of r20261216T022519Z-055be7 (all 8 data tables); dev and pre_corrections tags unchanged; warehouse kk only; lock released; no Spark process;
+  raw files = both manifests; all preserved project files unchanged; pipeline event logs kept; read-only check event logs removed. No month runs or other full-scale task started.
+==== S3 retry (approved by the decision owner 2026-12-16 with checks 1-6), 03:05-03:11 UTC
+  1. Post-tag check corrected (tr_s3check.py): compares refs saved in S2 for all 10 tables; tag contents compared only for refs of type TAG (the failed check also compared the 'main' branch).
+     Post mode requires on every table exactly one new ref, history_build_20261216, of type TAG, pointing to the S2 version, no max age, reading the S2 contents.
+     Self-tests: pre on S2 vs S2 PASS; post on the untagged state FAIL (tag missing, all 10); simulated correct tagging PASS; simulated wrong version on events + altered dev tag on order_lines FAIL (both caught).
+     '15 earlier tags' = the 14 preserved tags + the transition run's own pre_corrections tag created in S1.
+  PREFLIGHT 03:07:05
+  "state": "released"
+  spark processes: 0
+  10
+     products: S2 version 8346702714766461961; now 8346702714766461961
+     promotions: S2 version 5815362812626861359; now 5815362812626861359
+     correction_list: S2 version 8439766385075835739; now 8439766385075835739
+     order_line_exports: S2 version 2818949685464681622; now 2818949685464681622
+     order_lines: S2 version 7966194628273751910; now 7966194628273751910
+     rejected_rows: S2 version 6495150029418270607; now 6495150029418270607
+     events: S2 version 6508351676341372913; now 6508351676341372913
+     promotion_performance: S2 version 6866434813190889350; now 6866434813190889350
+     pipeline_runs: S2 version 8605704137135297985; now 8605704137135297985
+     reconciliation_log: S2 version 7679094726371039125; now 7679094726371039125
+  S3CHECK pre: tables 10; earlier tags compared 15; PASS
+  preflight exit 0
+  S3 retry 03:10:16
+  S3 exit 0
+  [launch] LOCK ACQUIRED run=r20261216T031016Z-7cec75 origin=terminal job=tr_tag.py
+  TAG correction_list: history_build_20261216 -> 8439766385075835739 (= verified current: True; max age None)
+  TAG events: history_build_20261216 -> 6508351676341372913 (= verified current: True; max age None)
+  TAG order_line_exports: history_build_20261216 -> 2818949685464681622 (= verified current: True; max age None)
+  TAG order_lines: history_build_20261216 -> 7966194628273751910 (= verified current: True; max age None)
+  TAG pipeline_runs: history_build_20261216 -> 8605704137135297985 (= verified current: True; max age None)
+  TAG products: history_build_20261216 -> 8346702714766461961 (= verified current: True; max age None)
+  TAG promotion_performance: history_build_20261216 -> 6866434813190889350 (= verified current: True; max age None)
+  TAG promotions: history_build_20261216 -> 5815362812626861359 (= verified current: True; max age None)
+  TAG reconciliation_log: history_build_20261216 -> 7679094726371039125 (= verified current: True; max age None)
+  TAG rejected_rows: history_build_20261216 -> 6495150029418270607 (= verified current: True; max age None)
+  [launch] RELEASED run=r20261216T031016Z-7cec75: succeeded; exit 0
+  POST 03:10:49
+  10
+     products: S2 version 8346702714766461961; now 8346702714766461961; history_build_20261216 -> 8346702714766461961
+     promotions: S2 version 5815362812626861359; now 5815362812626861359; history_build_20261216 -> 5815362812626861359
+     correction_list: S2 version 8439766385075835739; now 8439766385075835739; history_build_20261216 -> 8439766385075835739
+     order_line_exports: S2 version 2818949685464681622; now 2818949685464681622; history_build_20261216 -> 2818949685464681622
+     order_lines: S2 version 7966194628273751910; now 7966194628273751910; history_build_20261216 -> 7966194628273751910
+     rejected_rows: S2 version 6495150029418270607; now 6495150029418270607; history_build_20261216 -> 6495150029418270607
+     events: S2 version 6508351676341372913; now 6508351676341372913; history_build_20261216 -> 6508351676341372913
+     promotion_performance: S2 version 6866434813190889350; now 6866434813190889350; history_build_20261216 -> 6866434813190889350
+     pipeline_runs: S2 version 8605704137135297985; now 8605704137135297985; history_build_20261216 -> 8605704137135297985
+     reconciliation_log: S2 version 7679094726371039125; now 7679094726371039125; history_build_20261216 -> 7679094726371039125
+  S3CHECK post: tables 10; earlier tags compared 15; PASS
+  post-check exit 0
+    File "<stdin>", line 5
+      print(f"T0CHECK the {len(pres)} preserved tags (10 dev_build_20261215 + 4 pre_corrections) vs the pre-transition T0 record: {\"PASS\" if not bad else \"FAIL \" + str(bad)}")
+                                                                                                                                    ^
+  SyntaxError: unexpected character after line continuation character
+  "state": "released"
+  warehouse: kk; spark processes: 0
+  RAW history: hash mismatches/missing 0, files 9257
+  RAW dev: hash mismatches/missing 0, files 9226
+  HASHES: 61 preserved project files unchanged since S0 (task92_output.txt excluded: S4 appended to it)
+  T0CHECK the 14 preserved tags (10 dev_build_20261215 + 4 pre_corrections) vs the pre-transition T0 record (version id and all-column fingerprint): PASS
+  Note: an extra inline comparison against the T0 record first failed with a Python syntax error of mine (before comparing anything); re-run read-only with the syntax fixed: PASS (line above).
+==== Transition complete: lake.kk = verified full-history build r20261216T022519Z-055be7, tagged history_build_20261216 on all 10 tables; 14 preserved tags unchanged; raw files = manifests;
+  project files unchanged; lock released; warehouse kk only. Stopped for the decision owner's review; no month runs or other full-scale task started.
+
+==================== Step A (approved 2026-12-16): month 2025-12 reprocessed on the full history in lake.kk, 1 cold + 3 warm ====================
+Protocol: month 2025-12 (largest month) only; cold = first run in a fresh Spark session (the OS file cache is NOT cleared); every run --dataset history (no automatic guard);
+  shuffle partitions default 200; timing = the launcher command end to end (gate, Spark start-up, three stages, checks, writes, reconciliation, run log). Verification separate.
+  Each run checked read-only against the version before it: run log + reconciliation; month rows of each changed month-partitioned table identical (run ids excluded); other months' data files identical;
+  small whole-table writes identical; reference tables untouched; every earlier tag unchanged.
+==== Preflight
+  "state": "released"
+  spark processes: 0; warehouse: kk; SPARK_SUBMIT_OPTS=[]
+  PRE current = history_build_20261216 on 10/10 tables; tags in total 25
+  PRE events: files outside 2025-12 35; 2025-12: 2 files, 6,785,351 rows
+  PRE order_lines: files outside 2025-12 23; 2025-12: 1 files, 321,352 rows
+  PRE order_line_exports: files outside 2025-12 23; 2025-12: 1 files, 321,352 rows
+==== Runs
+  MSNAP {'products': '461961', 'promotions': '861359', 'correction_list': '835739', 'order_line_exports': '681622', 'order_lines': '751910', 'rejected_rows': '270607', 'events': '372913', 'promotion_per
+  RUN cold start 03:38:49 loadavg 1.75 0.57 1.07
+  MONTH cold: run=r20261216T033850Z-8027d0 exit=0 wall=761s start 03:38:49 end 03:51:30; 3-minute target (< 180 s): FAIL
+     stage orders 450.4 s
+     stage events 86.7 s
+     stage promotion_performance 180.9 s
+     [pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+     [pipeline] month 2025-12: read window {'legacy_folders': ['2025-12', '2026-01'], 'new_from': '2025-12-01', 'new_to': '2026-01-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9191}; day
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+     [pipeline] MERGE updated 7 affected rows of lake.kk.promotion_performance, snapshot 2694238562748013808
+     PASS run log: [('started', 'month', '2025-12', 'history'), ('succeeded', 'month', '2025-12', 'history')]; reconciliation 7 equations, all balanced True, scope ['month:2025-12']
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS order_line_exports: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS order_lines: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS events: month 2025-12 6,785,351 rows, diff 0+0 vs the version before; other months' data files identical (35 files): True; written by this run: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS reference tables untouched (products True, promotions True); tables changed: ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+     PASS tags: 25 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T033850Z-8027d0']}
+     RESULT PASS
+  MSNAP {'products': '461961', 'promotions': '861359', 'correction_list': '804933', 'order_line_exports': '184842', 'order_lines': '809977', 'rejected_rows': '181967', 'events': '759949', 'promotion_per
+  RUN warm1 start 03:55:49 loadavg 3.21 3.71 2.95
+  MONTH warm1: run=r20261216T035549Z-9dfb65 exit=0 wall=633s start 03:55:49 end 04:06:22; 3-minute target (< 180 s): FAIL
+     stage orders 347.5 s
+     stage events 81.1 s
+     stage promotion_performance 155.7 s
+     [pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+     [pipeline] month 2025-12: read window {'legacy_folders': ['2025-12', '2026-01'], 'new_from': '2025-12-01', 'new_to': '2026-01-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9191}; day
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+     [pipeline] MERGE updated 7 affected rows of lake.kk.promotion_performance, snapshot 1799320195003689778
+     PASS run log: [('started', 'month', '2025-12', 'history'), ('succeeded', 'month', '2025-12', 'history')]; reconciliation 7 equations, all balanced True, scope ['month:2025-12']
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS order_line_exports: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS order_lines: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS events: month 2025-12 6,785,351 rows, diff 0+0 vs the version before; other months' data files identical (35 files): True; written by this run: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS reference tables untouched (products True, promotions True); tables changed: ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+     PASS tags: 26 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T035549Z-9dfb65']}
+     RESULT PASS
+  MSNAP {'products': '461961', 'promotions': '861359', 'correction_list': '999523', 'order_line_exports': '706752', 'order_lines': '298932', 'rejected_rows': '394837', 'events': '651258', 'promotion_per
+  RUN warm2 start 04:10:24 loadavg 3.06 3.44 3.33
+  MONTH warm2: run=r20261216T041024Z-717cdd exit=0 wall=635s start 04:10:24 end 04:20:59; 3-minute target (< 180 s): FAIL
+     stage orders 351.1 s
+     stage events 82.4 s
+     stage promotion_performance 164.9 s
+     [pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+     [pipeline] month 2025-12: read window {'legacy_folders': ['2025-12', '2026-01'], 'new_from': '2025-12-01', 'new_to': '2026-01-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9191}; day
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+     [pipeline] MERGE updated 7 affected rows of lake.kk.promotion_performance, snapshot 7982913621383668573
+     PASS run log: [('started', 'month', '2025-12', 'history'), ('succeeded', 'month', '2025-12', 'history')]; reconciliation 7 equations, all balanced True, scope ['month:2025-12']
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS order_line_exports: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS order_lines: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS events: month 2025-12 6,785,351 rows, diff 0+0 vs the version before; other months' data files identical (35 files): True; written by this run: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS reference tables untouched (products True, promotions True); tables changed: ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+     PASS tags: 27 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T041024Z-717cdd']}
+     RESULT PASS
+  MSNAP {'products': '461961', 'promotions': '861359', 'correction_list': '561992', 'order_line_exports': '868857', 'order_lines': '126946', 'rejected_rows': '226142', 'events': '123960', 'promotion_per
+  RUN warm3 start 04:24:58 loadavg 3.06 3.73 3.67
+  MONTH warm3: run=r20261216T042458Z-2bced2 exit=0 wall=637s start 04:24:58 end 04:35:35; 3-minute target (< 180 s): FAIL
+     stage orders 380.4 s
+     stage events 80.8 s
+     stage promotion_performance 135.7 s
+     [pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+     [pipeline] month 2025-12: read window {'legacy_folders': ['2025-12', '2026-01'], 'new_from': '2025-12-01', 'new_to': '2026-01-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9191}; day
+     [pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+     [pipeline] MERGE updated 7 affected rows of lake.kk.promotion_performance, snapshot 9111285790561962961
+     PASS run log: [('started', 'month', '2025-12', 'history'), ('succeeded', 'month', '2025-12', 'history')]; reconciliation 7 equations, all balanced True, scope ['month:2025-12']
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS order_line_exports: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS order_lines: month 2025-12 321,352 rows, diff 0+0 vs the version before; other months' data files identical (23 files): True; written by this run: True
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS events: month 2025-12 6,785,351 rows, diff 0+0 vs the version before; other months' data files identical (35 files): True; written by this run: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs the version before (run ids excluded); written by this run: True
+     PASS reference tables untouched (products True, promotions True); tables changed: ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+     PASS tags: 28 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T042458Z-2bced2']}
+     RESULT PASS
+  M_DONE
+==== Result: cold 761 s (12.7 min); warm 633 / 635 / 637 s: median 635 s (10.6 min), worst 637 s. 3-minute target (< 180 s): NOT MET in any run.
+  Every run: identical month content, other months untouched, reconciliation balanced, tags intact. Stage times: orders 348-450 s, events 81-87 s, promotions 136-181 s.
+  Why (from the stage times): the orders stage reads every order export on each month run (known Task 8.1 limitation); events take ~85 s. Not tuned further (priorities set 2026-12-16).
+  W1 month (3 x longest measured): 3 x 761 s = 2,283 s (about 38 min).
+==== Final state
+  "state": "released"
+  spark processes: 0; warehouse: kk
+  RAW history: mismatches/missing 0, files 9257
+  RAW dev: mismatches/missing 0, files 9226
+  pycache dirs: 0
+  check event logs left: 0
+  HASHES: 60 project files unchanged since S0 (code, config, evidence, decisions)
+  lake.kk content = the verified history build (month rewritten 4 times with identical content); current snapshots are newer than history_build_20261216; 4 new pre_corrections tags (one per run, by design).

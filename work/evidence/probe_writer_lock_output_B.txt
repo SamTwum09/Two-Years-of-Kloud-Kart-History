@@ -1,0 +1,33 @@
+
+====================================================================================================
+SETUP synthetic objects in lake.probe
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py setup   (log 01_setup.log)
+    [setup pid=42232 t=1797243461.500] SETUP DONE
+
+====================================================================================================
+B1 Hadoop catalog: two PROCESSES appending to the same table at the same time (15 commits each)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py append_loop A 15   (log 02_append_loop.log)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py append_loop B 15   (log 03_append_loop.log)
+    [append_loop pid=42651 t=1797243496.866] RESULT appended_ok=15 failed=0
+    [append_loop pid=42655 t=1797243495.207] RESULT appended_ok=15 failed=0
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 04_state.log)
+    [state pid=44031 t=1797243519.079] STATE {"pointer": [], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [], "t_a": {"main": 2096824814541215256}, "t_b": {"main": 617110186833910304}}
+
+====================================================================================================
+B2 control-table lock, read-then-insert: two processes at nearly the same time
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py lockrow_naive owner-A   (log 05_lockrow_naive.log)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py lockrow_naive owner-B   (log 06_lockrow_naive.log)
+    [lockrow_naive pid=44408 t=1797243550.998] RESULT ACQUIRED (believes it owns the lock)
+    [lockrow_naive pid=44412 t=1797243551.290] RESULT ACQUIRED (believes it owns the lock)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 07_state.log)
+    [state pid=44895 t=1797243572.854] STATE {"pointer": [], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-A"], ["writer", "owner-B"]], "t_a": {"main": 2096824814541215256}, "t_b": {"main": 617110186833910304}}
+
+====================================================================================================
+B3 control-table lock, conditional MERGE (insert only if no row): two processes at nearly the same time
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py reset_lock   (log 08_reset_lock.log)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py lockrow_merge owner-A   (log 09_lockrow_merge.log)
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py lockrow_merge owner-B   (log 10_lockrow_merge.log)
+    [lockrow_merge pid=45490 t=1797243621.562] RESULT MERGE COMMITTED; owners now ['owner-A', 'owner-B'] -> acquired
+    [lockrow_merge pid=45486 t=1797243621.099] RESULT MERGE COMMITTED; owners now ['owner-B', 'owner-A'] -> acquired
+  $ spark-submit --driver-memory 768m /home/jovyan/work/evidence/probe_writer_lock_worker.py state   (log 11_state.log)
+    [state pid=45996 t=1797243646.332] STATE {"pointer": [], "race_rows_by_writer": {"B": 15, "A": 15}, "race_snapshots": 30, "lock_rows": [["writer", "owner-A"], ["writer", "owner-B"]], "t_a": {"main": 2096824814541215256}, "t_b": {"main": 617110186833910304}}

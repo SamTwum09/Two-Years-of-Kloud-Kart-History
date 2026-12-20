@@ -1,0 +1,1473 @@
+Task 9.3 - tuning experiment 1, 2026-12-15. lake.probe only; lake.kk not written; dev tags preserved.
+
+BASELINE (Task 9.2, untuned): the full rebuild FAILED after 2,337 s with java.lang.OutOfMemoryError: Java heap space in the events stage (launcher exit 52).
+It is not a successful 39-minute rebuild; no untuned full-rebuild time exists.
+
+==== Change under test (only this): pipeline.py build_events - the raw events union is no longer cached
+  259c259,262
+  <     u = u.withColumn("content_hash", F.sha2(F.col("raw_payload"), 256)).cache()
+  ---
+  >     # Task 9.3 experiment 1 (approved 2026-12-15): the raw union is NOT cached. At full scale it held ~17.7 GB
+  >     # (108 M rows with their JSON raw_payload) against a 2.2 GB memory store and the untuned run died of heap exhaustion;
+  >     # each action now re-reads the Parquet files instead. Results are unchanged (same deterministic plan).
+  >     u = u.withColumn("content_hash", F.sha2(F.col("raw_payload"), 256))
+  Unchanged: container limits (4 CPUs, 6 GB; driver heap 4 GB), shuffle partitions, input splits, AQE, concurrency, every other cache.
+
+==== Results
+  RAW {'layouts': {'new': 72585144, 'legacy': 35338244}, 'null_event_ts': 0, 'total': 107923388, 'months': 26, '2024-09': 113, '2026-10': 470}
+  DEV all into probe: exit 0 in 331 s
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+  drop probe exit 0
+  HISTORY all into probe (experiment 1, single run): run=r20261215T100423Z-e6a267 exit=52 wall=214s start 10:04:23 end 10:07:57
+     stage reference 8.4 s
+     26/12/15 10:07:55 WARN TaskSetManager: Lost task 2.0 in stage 115.0 (TID 1344) (f3762f61ad8e executor driver): java.lang.OutOfMemoryError: Java heap space
+     26/12/15 10:07:55 WARN TaskSetManager: Lost task 3.0 in stage 115.0 (TID 1345) (f3762f61ad8e executor driver): TaskKilled (Stage cancelled: Job aborted due to stage failure: Task 2 in stage 115.0 failed 1 times, most recent failure: Lost task 2.0 in stage 115.0 (TID 1344) (f3762f61ad8e executor driver): java.lang.OutOfMemoryError: Java heap space
+     [launch] RELEASED run=r20261215T100423Z-e6a267: failed (job exit 52); exit 52
+     [pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+     java.lang.OutOfMemoryError: Java heap space
+     cache warnings: 0; sort spill messages: 0
+  E1_DONE
+
+==== Spark UI (history server): the failing stage vs the same plan step in the untuned cold run
+  E1 run r20261215T100423Z-e6a267 app local-1797329177554: 116 stages (72 complete, 43 skipped, 1 failed). Failed stage 115: 9 tasks, 98 MB read when task 2 hit OutOfMemoryError (java.lang.reflect.Array allocation); other orders jobs running at the same moment (async, CompletableFuture).
+  Cold run local-1797325719155: the same step (stage 114) completed: 9 tasks, 1,685 MB read, 358 MB shuffle write, 892 MB peak execution memory.
+  Preceding stages identical in both runs (e.g. 9 tasks, 1,685 MB, 573 records, 44 MB shuffle write, 668 MB peak).
+
+==== After the run
+  lake.probe dropped (namespaces: kk only); dev tags verify RESULT PASS (all 10 tables); lock released; history and dev manifests OK.
+
+######## Experiment 2 (2026-12-15): the raw ORDERS union is also no longer cached (events: since experiment 1). Only new change:
+  728c728,730
+  <     u = u.cache()
+  ---
+  >     # Task 9.3 experiment 2 (approved 2026-12-15): the raw orders union is NOT cached (5.3 M rows with their JSON
+  >     # raw_payload at full scale; the orders stage ran out of heap once at full scale with it cached). Each action re-reads
+  >     # the 25 exports instead. Results are unchanged (same deterministic plan).
+
+==== Results
+  DEV all into probe: exit 0 in 342 s
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+  drop probe exit 0
+  HISTORY all into probe (experiment 2, single run): run=r20261215T102417Z-46b903 exit=71 wall=2724s start 10:24:17 end 11:09:41
+     stage reference 8.0 s
+     stage orders 360.6 s
+     [launch] RELEASED run=r20261215T102417Z-46b903: failed (job exit 143, a reserved code; launcher returns 71); exit 71
+     [pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+     cache warnings: 315; sort spill messages: 174
+  E2_DONE
+
+==== Stopped by the decision owner's decision with the launcher's safe stop (python launch.py --stop r20261215T102417Z-46b903 --yes)
+  progress just before the stop, 11:09:38 UTC:
+  26/12/15 11:09:37 INFO TaskSetManager: Finished task 39.0 in stage 356.0 (TID 16121) in 1292 ms on f3762f61ad8e (executor driver) (38/303)
+  OOM 0; cache warnings 315; sort spill messages 174
+      315 rdd_842
+  sending TERM to session 357063: [357063, 357122, 357562]; session empty: True; lock FREE; launcher: failed (job exit 143, reserved; returns 71)
+  elapsed 2,724 s (10:24:17-11:09:41 UTC); reached: events stage, Spark stage 356 (38 of 303 tasks)
+  NOT verified (run incomplete): full-history correctness, reconciliation, output equivalence. Remaining time was only ESTIMATED (~1-2 h more), never measured.
+  rdd_842 (all 315 cache warnings) = the curated events output cached by write_events: first stored by job 185 'count at <unknown>:0' (200 partitions), i.e. events.count() after events.cache().
+
+==== Spark UI (history server), untuned run local-1797325719155 vs E2 local-1797330370842
+  E2 app local-1797330370842 kk-pipeline-all-r20261215T102417Z-46b903 completed True duration s 2608
+  ORDERS+REFERENCE+GATE window  untuned (cached): {'stages': 169, 'status': {'COMPLETE': 169}, 'input': '25,413 MB', 'shuffle read': '4,655 MB', 'shuffle write': '4,655 MB', 'spill memory': '640 MB', 'spill disk': '48 MB', 'task run s': 1349, 'GC s': 60}
+  ORDERS+REFERENCE+GATE window  E2 (uncached):   {'stages': 169, 'status': {'COMPLETE': 169}, 'input': '3,520 MB', 'shuffle read': '4,656 MB', 'shuffle write': '4,656 MB', 'spill memory': '640 MB', 'spill disk': '48 MB', 'task run s': 1252, 'GC s': 47}
+  EVENTS window untuned (until OOM at 09:45:20, ~30 min): {'stages': 16, 'status': {'FAILED': 1, 'COMPLETE': 15}, 'input': '74,695 MB', 'shuffle read': '8,473 MB', 'shuffle write': '9,968 MB', 'spill memory': '30,484 MB', 'spill disk': '7,937 MB', 'task run s': 6863, 'GC s': 495}
+  EVENTS window E2 (until stop at 11:09:41, ~37 min):      {'stages': 19, 'status': {'FAILED': 1, 'COMPLETE': 18}, 'input': '5,380 MB', 'shuffle read': '17,687 MB', 'shuffle write': '24,978 MB', 'spill memory': '48,815 MB', 'spill disk': '13,924 MB', 'task run s': 8606, 'GC s': 281}
+  jobs in the events window / peak jobs running at once: untuned (16, 1) E2 (19, 1)
+  E2 events-window stages by wall time (id, status, wall s, tasks, input, shuffle write, spill mem, run s, gc s, start):
+    348 COMPLETE 562s tasks 303 done 303 in 23 MB shW 9,225 MB spillM 24,256 MB run 2240s gc 68s @10:44:10
+    350 COMPLETE 546s tasks 200 done 200 in 0 MB shW 0 MB spillM 0 MB run 2183s gc 74s @10:53:32
+    337 COMPLETE 438s tasks 303 done 303 in 23 MB shW 7,402 MB spillM 14,371 MB run 1747s gc 70s @10:33:57
+    356 FAILED 412s tasks 303 done 38 in 2 MB shW 7,291 MB spillM 0 MB run 1590s gc 53s @11:02:46
+    339 COMPLETE 107s tasks 200 done 200 in 0 MB shW 1,060 MB spillM 0 MB run 424s gc 5s @10:41:15
+    342 COMPLETE 67s tasks 19 done 19 in 0 MB shW 0 MB spillM 10,188 MB run 259s gc 1s @10:43:02
+    327 COMPLETE 50s tasks 9199 done 9199 in 0 MB shW 0 MB spillM 0 MB run 8s gc 5s @10:32:32
+    331 COMPLETE 13s tasks 303 done 303 in 23 MB shW 0 MB spillM 0 MB run 49s gc 1s @10:33:32
+  jobs / peak running at once (ms resolution) in the orders window:
+    untuned cold (169, 3, '09:13:04')
+    E1 (failed in orders) (74, 1, '10:06:24')
+    E2 (170, 3, '10:30:27')
+    events window: untuned (16, 2, '09:44:00') E2 (19, 1, '10:32:30')
+
+==== After the stop
+  partial logs kept (in a temporary working folder, kk_93_logs.tgz; event log stays in the lake volume); lake.probe dropped (namespaces: kk only); dev tags verify RESULT PASS; lock released; history and dev manifests OK; lake.kk unchanged
+
+######## Experiment 3 (2026-12-15): de-duplicated events persisted DISK_ONLY. Only new change:
+  273,275d272
+  <     # conflicting duplicates: same event_id, different raw content -> stop, never guess (§5.2.3)
+  <     require_none(valid.groupBy("event_id").agg(F.countDistinct("content_hash").alias("variants")).where("variants > 1"),
+  <                  "events: conflicting duplicates (same event_id, different content)")
+  278c275,282
+  <     ranked = valid.withColumn("_rn", F.row_number().over(w))
+  ---
+  >     # Task 9.3 experiment 3 (approved 2026-12-15): the de-duplicated (ranked) result is persisted DISK_ONLY, so the
+  >     # raw read, JSON/fingerprint build and dedupe shuffle run once and are reused by the conflict check, the events and
+  >     # rejected counts and the write. Same rows as before; the conflict check now reads `ranked` (= valid plus _rn).
+  >     from pyspark import StorageLevel
+  >     ranked = valid.withColumn("_rn", F.row_number().over(w)).persist(StorageLevel.DISK_ONLY)
+  >     # conflicting duplicates: same event_id, different raw content -> stop, never guess (§5.2.3)
+  >     require_none(ranked.groupBy("event_id").agg(F.countDistinct("content_hash").alias("variants")).where("variants > 1"),
+  >                  "events: conflicting duplicates (same event_id, different content)")
+
+==== Result: NOT RUN. The dev-equivalence run stopped after 29 s, before any data work (exit 11):
+  DEV all into probe: exit 11 in 29 s
+  STOPPED dev
+  E3_DONE
+  [pipeline] STOP (exit 11): launcher record r20261215T102417Z-46b903: unknown state 'stopped by operator'
+  Cause 1 (pipeline.py classify_record, run-log back-fill K2): only states 'finished' and 'running' are known; anything else stops every run (never guess).
+  Cause 2 (launch.py --stop, line ~363): it re-writes the run record it read BEFORE signalling, after the session empties, so it overwrote the launcher's own
+    final record (line ~275: state finished, exit_code, outcome). Record now: {'state': 'stopped by operator', 'exit_code': None, 'outcome': None, 'stopped_utc': '2026-12-15T11:09:41+00:00'}
+    although the launcher printed: RELEASED ... failed (job exit 143, a reserved code; launcher returns 71).
+  Effect: every pipeline run (any namespace) now stops at the back-fill until this is handled. Experiment 3's change is in the code but untested.
+  Clean-up: the run created only empty lake.probe log tables; dropped (namespaces: kk only). lake.kk, tags, raw data unchanged; lock released.
+
+######## Experiment 3, continued (2026-12-15): launcher/run-log correction (approved), then experiment 3 re-run unchanged
+==== Correction diffs (no other change)
+  361a362,371
+  >     # Task 9.3 correction (approved 2026-12-15): never write back the copy read before signalling (that overwrote
+  >     # the launcher's own final record). Wait for the launcher process to finish its write, re-read, add the stop fields.
+  >     lp, ls = r.get("launcher_pid"), r.get("launcher_start")
+  >     deadline = time.time() + config.LEFTOVER_GRACE_SECONDS + 15
+  >     while lp and time.time() < deadline:
+  >         p = proc_info(lp)
+  >         if not p or p["start"] != ls:
+  >             break
+  >         time.sleep(0.5)
+  >     launcher_gone = not (lp and (p := proc_info(lp)) and p["start"] == ls)
+  363,364c373,381
+  <     r.update(state="stopped by operator" if emptied else "stop attempted", stopped_utc=now_utc())
+  <     write_json_atomic(rec_path, r)
+  ---
+  >     cur = read_json(rec_path) or r
+  >     stop = {"stopped_by_operator": True, "stopped_utc": now_utc(),
+  >             "stop_result": "session emptied" if emptied else "stop attempted (session did not empty)",
+  >             "launcher_alive_at_stop_write": not launcher_gone}
+  >     if cur.get("state") == "finished":
+  >         cur.update(stop)                                   # keep the launcher's state, exit_code, outcome
+  >     else:                                                  # launcher did not finish its record (e.g. it is gone)
+  >         cur.update(stop, state="stopped by operator" if emptied else "stop attempted")
+  >     write_json_atomic(rec_path, cur)
+  496c496,501
+  <     state, code, outcome = rec.get("state"), rec.get("exit_code"), rec.get("outcome", "")
+  ---
+  >     state, code, outcome = rec.get("state"), rec.get("exit_code"), rec.get("outcome") or ""
+  >     # Task 9.3 correction (approved 2026-12-15): runs ended by the operator stop (launch.py --stop, L2)
+  >     if rec.get("stopped_by_operator") and state == "finished" and rec.get("stop_result") == "session emptied":
+  >         return "stopped", code, f"stopped by operator (launch.py --stop); launcher: {outcome}"
+  >     if state == "stopped by operator":
+  >         return "stopped", code, outcome or "stopped by operator (launch.py --stop)"
+==== Correction tests
+  unit test of classify_record (spark-free):
+    PASS operator stop, launcher record kept (new --stop): ('stopped', 71)
+    PASS operator stop, old overwritten record (real r20261215T102417Z-46b903): ('stopped', None)
+    PASS operator stop where the launcher never finished: ('stopped', None)
+    PASS stop attempted, session did not empty: stop (launcher record test: unknown state 'stop attempted')
+    PASS finished, stop attempted flag only -> ordinary rules: ('failed', 71)
+    PASS finished ok, success recorded: ('succeeded', 0)
+    PASS finished ok, job started but no success: ('failed', 0)
+    PASS finished by signal: ('stopped', 143)
+    PASS finished failed: ('failed', 11)
+    PASS running but dead: ('abandoned', None)
+    PASS unknown state: stop (launcher record test: unknown state 'weird')
+    RESULT PASS
+  --stop on a short sleeper job (writes nothing; its event log removed afterwards):
+    sleeper run r20261215T112518Z-d61777 up
+    verified run r20261215T112518Z-d61777: job sleeper.py, session 370085, leader pid 370085 (start 5519266, holds the lock); members: [(370085, 'java'), (370140, 'python3')]
+    sending TERM to session 370085: [370085, 370140]
+    session 370085 empty: True; lock FREE
+    stop exit 0
+    launcher exit 71
+    [launch] RELEASED run=r20261215T112518Z-d61777: failed (job exit 143, a reserved code; launcher returns 71); exit 71
+    RECORD {'state': 'finished', 'exit_code': 71, 'job_exit_code': 143, 'outcome': 'failed (job exit 143, a reserved code; launcher returns 71)', 'end_utc': '2026-12-15T11:25:28+00:00', 'stopped_by_operator': True, 'stop_result': 'session emptied', 'stopped_utc': '2026-12-15T11:25:28+00:00', 'launcher_alive_at_stop_write': False}
+    "state": "released"
+  live: the next pipeline run back-filled r20261215T102417Z-46b903 as 'stopped' and the blocked attempt r20261215T112055Z-3d357a as 'failed'.
+==== Experiment 3 results (code: E1+E2 uncached raw unions + E3 DISK_ONLY dedupe; no setting changed)
+  DEV all into probe: exit 0 in 366 s
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+  drop probe exit 0
+  HISTORY all into probe (experiment 3, single run): run=r20261215T113330Z-1f5475 exit=0 wall=3698s start 11:33:30 end 12:35:08
+     stage reference 9.3 s
+     stage orders 385.6 s
+     stage events 2985.8 s
+     stage promotion_performance 181.6 s
+     [launch] RELEASED run=r20261215T113330Z-1f5475: succeeded; exit 0
+     [pipeline] events: all checks passed before writing: raw 107923388 {'legacy': 35338244, 'new': 72585144} = events 107493893 + rejected 429495 {'duplicate_event_identical': 429495}; events without category 6724517 (of which product_id null 6724517)
+     [pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+     cache warnings: 888; sort spill messages: 255
+  PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+     EQ {'equation': 'raw = events + rejected', 'stage': 'curated', 'reason': '', 'rows': 107493893}
+     EQ {'equation': 'raw = events + rejected', 'stage': 'raw', 'reason': '', 'rows': 107923388}
+     EQ {'equation': 'raw = events + rejected', 'stage': 'rejected', 'reason': 'duplicate_event_identical', 'rows': 429495}
+     EQ {'equation': 'raw = events + rejected', 'stage': 'rejected', 'reason': 'null_required_field', 'rows': 0}
+     EQ {'equation': 'raw = events + rejected', 'stage': 'rejected', 'reason': 'price_unconvertible', 'rows': 0}
+  PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     events per layout {'new': 72155649, 'legacy': 35338244}; raw per layout (files) {'new': 72585144, 'legacy': 35338244}; month 2024-09: raw 113, events 113, rejects 0
+     clickstream rejects by reason {'duplicate_event_identical': 429495}
+     FINGERPRINTS saved: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 groups', 'promotion_performance': '74 rows / 1 groups'}
+  PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+  RESULT PASS
+  E3_DONE
+  Labels: single experiment run, cold (fresh Spark session; OS file cache not cleared); tuned code, not the untuned baseline; not a protocol measurement (no median/worst).
+==== Spark UI (history server, app local-1797334528356), compared with experiment 2 (local-1797330370842)
+  == E2: heavy 303-task raw-dedupe passes (shuffle write > 1 GB): 2
+     stage 337: 7.3 min, input 0.0 GB, shuffle write 7.8 GB, spill 15.1/6.5 GB
+     stage 348: 9.4 min, input 0.0 GB, shuffle write 9.7 GB, spill 25.4/7.2 GB
+     from stage 334 (events and after): {'stages': 11, 'input': '5,592 MB', 'shuffle write': '18,546 MB', 'spill memory': '51,186 MB', 'spill disk': '14,601 MB', 'task time s': 6922, 'GC s': 221}
+     longest stages: [(348, 303, 562), (350, 200, 547), (337, 303, 438), (339, 200, 107), (342, 19, 67), (327, 9199, 50)]
+     whole app: {'stages': 187, 'input': '9,330 MB', 'shuffle write': '23,428 MB', 'spill memory': '51,857 MB', 'spill disk': '14,651 MB', 'task time s': 8269, 'GC s': 275}
+  == E3: heavy 303-task raw-dedupe passes (shuffle write > 1 GB): 1
+     stage 337: 11.3 min, input 0.0 GB, shuffle write 25.5 GB, spill 0.0/0.0 GB
+     from stage 334 (events and after): {'stages': 93, 'input': '79,640 MB', 'shuffle write': '37,983 MB', 'spill memory': '74,796 MB', 'spill disk': '26,994 MB', 'task time s': 12149, 'GC s': 492}
+     longest stages: [(339, 200, 962), (337, 303, 679), (347, 200, 548), (379, 32, 268), (376, 200, 136), (354, 503, 134)]
+     whole app: {'stages': 269, 'input': '83,378 MB', 'shuffle write': '42,865 MB', 'spill memory': '75,467 MB', 'spill disk': '27,045 MB', 'task time s': 13611, 'GC s': 547}
+  (E2's third heavy pass, stage 356, was running when E2 was stopped, so it is not in E2's COMPLETE stages above.)
+  E3 events-stage stages (from stage 337): 337 raw read + dedupe shuffle 11.3 min (shuffle write 25.5 GB, no spill);
+    339 window sort + DISK_ONLY persist (job 'count') 16.0 min, spill 67.0 GB memory / 25.1 GB disk (now the longest stage);
+    341 conflict check 2.0 min, input 18.5 GB = read from the persisted result (200 tasks, not 303 raw splits);
+    347 events count 9.1 min (reads the persisted result and fills the unchanged write_events output cache: the 888 cache warnings);
+    354 rejected count 2.2 min (503 tasks = 200 persisted + 303 raw splits for the basic-check rejects, no shuffle);
+    376 + 379 write of 107,493,893 events 2.3 + 4.5 min. Promotion performance 181.6 s.
+  Container memory, spot checks with docker stats (not continuous): 5.3 GB at 11:53, 5.6 GB at 12:06, 5.7 GB at 12:12-12:21 of the 6 GB limit; no OOM.
+==== Clean-up: lake.probe dropped (namespaces: kk only); dev tags verify RESULT PASS (all 10 tables); lock released; manifest files unchanged
+  (dev 2d4a603ce055..., history 3aa9dc0e8a11...); __pycache__ removed; history server stopped; logs in a temporary working folder (kk_93_e3_logs.tgz); lake.kk not touched (still half-switched).
+
+######## Experiment 4 investigation (2026-12-15, read-only; nothing changed): raw_payload in the dedupe sort
+  Dev raw clickstream (spark-submit, read-only; harness event log removed):
+    clickstream_legacy: rows 713,521 distinct (src_file,src_row_index) 713,521 unique True; avg raw_payload 214 chars; avg other carried values ~126 chars (+ sha256 hex 64)
+    clickstream_new: rows 1,451,552 distinct (src_file,src_row_index) 1,451,552 unique True; avg raw_payload 234 chars; avg other carried values ~131 chars (+ sha256 hex 64)
+  Code reading: raw_payload is built per layout (to_json of every raw column) and used only for (1) content_hash = sha2(raw_payload) before the dedupe, and
+  (2) rejected_rows.raw_payload (duplicates via ranked/dups; basic-check rejects via u). The events table has no raw_payload column.
+
+######## Experiment 4 (2026-12-15, approved): raw_payload kept out of the dedupe shuffle/sort/DISK_ONLY copy; reattached to duplicates only
+==== The only change (DISK_ONLY persistence, output cache, settings, partitions, concurrency unchanged):
+  272c272,274
+  <     valid = u.where(F.col("row_reason").isNull())
+  ---
+  >     # Task 9.3 experiment 4 (approved 2026-12-15): raw_payload is not carried through the dedupe shuffle, sort and
+  >     # DISK_ONLY copy (content_hash is already computed from it). Only duplicates need it; it is reattached below.
+  >     valid = u.where(F.col("row_reason").isNull()).drop("raw_payload")
+  292a295,299
+  >     # Task 9.3 experiment 4: reattach the original payload to the duplicates only, by their raw-row identity
+  >     # (src_file, src_row_index), which is unique per raw row; same files, same to_json expression -> same text.
+  >     # A lost or doubled row would fail the raw = events + rejected check before anything is written.
+  >     dup_keys = dups.select("src_file", "src_row_index", "event_id", "event_ts")
+  >     dups = u.select("src_file", "src_row_index", "raw_payload").join(F.broadcast(dup_keys), ["src_file", "src_row_index"])
+==== Results
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+  drop probe exit 0
+  HISTORY all into probe (experiment 4, single run): run=r20261215T130952Z-d34ebf exit=0 wall=3620s start 13:09:52 end 14:10:12
+     stage reference 11.0 s
+     stage orders 466.7 s
+     stage events 2810.9 s
+     stage promotion_performance 173.3 s
+     [launch] RELEASED run=r20261215T130952Z-d34ebf: succeeded; exit 0
+     [pipeline] events: all checks passed before writing: raw 107923388 {'legacy': 35338244, 'new': 72585144} = events 107493893 + rejected 429495 {'duplicate_event_identical': 429495}; events without category 6724517 (of which product_id null 6724517)
+     [pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+     cache warnings: 888; sort spill messages: 53
+  PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+  PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     events per layout {'new': 72155649, 'legacy': 35338244}; raw per layout (files) {'new': 72585144, 'legacy': 35338244}; month 2024-09: raw 113, events 113, rejects 0
+     clickstream rejects by reason {'duplicate_event_identical': 429495}
+  PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 groups', 'promotion_performance': '74 rows / 1 groups'} differing groups {}
+  PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+  RESULT PASS
+  E4_DONE
+  Fingerprint reference = experiment 3's saved file (copy kept as reference_fingerprints_e3.json, unchanged: same sha256 prefix 828abaeb before and after copy).
+  Labels: single experiment run, cold (fresh Spark session; OS file cache not cleared); tuned code (E1-E4); not a protocol measurement; untuned baseline remains FAILED (2,337 s).
+==== Spark UI comparison (history server; E3 local-1797334528356, E4 local-1797340334076)
+  == E3 events window (stages 334-399): {'input GB': 79.6, 'shuffle write GB': 36.0, 'spill mem GB': 67.0, 'spill disk GB': 25.1, 'task time s': 11466, 'GC s': 457}
+     whole app: {'input GB': 83.4, 'shuffle write GB': 42.9, 'spill mem GB': 75.5, 'spill disk GB': 27.0, 'task time s': 13611, 'GC s': 547}
+     st 337 job 179 tasks  303  11.3 min in   0.0 shR   0.0 shW  25.5 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 339 job 180 tasks  200  16.0 min in   0.0 shR  25.5 shW   0.0 spill  67.0/25.1 GB  count at <unknown>:0
+     st 341 job 181 tasks  200   2.0 min in  18.5 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 347 job 184 tasks  200   9.1 min in  18.5 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 354 job 187 tasks  503   2.2 min in  18.5 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 376 job 196 tasks  200   2.3 min in   5.9 shR   0.0 shW  10.5 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 379 job 197 tasks   32   4.5 min in   0.0 shR  10.5 shW   0.0 spill   0.0/ 0.0 GB  overwrite at NativeMethodAccessorImpl.ja
+  == E4 events window (stages 334-399): {'input GB': 61.2, 'shuffle write GB': 28.0, 'spill mem GB': 0.0, 'spill disk GB': 0.0, 'task time s': 10700, 'GC s': 349}
+     whole app: {'input GB': 65.0, 'shuffle write GB': 34.8, 'spill mem GB': 8.4, 'spill disk GB': 1.9, 'task time s': 13095, 'GC s': 445}
+     st 337 job 179 tasks  303  11.8 min in   0.0 shR   0.0 shW  17.4 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 339 job 180 tasks  200  10.7 min in   0.0 shR  17.4 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 341 job 181 tasks  200   2.1 min in  12.4 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 347 job 184 tasks  200   7.6 min in  12.4 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 355 job 188 tasks  606   5.2 min in   0.0 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 373 job 197 tasks  200   2.4 min in   5.9 shR   0.0 shW  10.5 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 376 job 198 tasks   32   4.2 min in   0.0 shR  10.5 shW   0.0 spill   0.0/ 0.0 GB  overwrite at NativeMethodAccessorImpl.ja
+  E4 stage 355 (606 tasks = 303 payload re-scan + 303 basic-check scan) 5.2 min replaces E3 stage 354 (503 tasks) 2.2 min: the cost of the reattachment.
+  Container memory spot checks (docker stats, not continuous): 5.5-5.8 GB of 6 GB; no OOM.
+==== Clean-up: lake.probe dropped (namespaces: kk only); dev tags RESULT PASS (10 tables); lock released; manifest files unchanged (dev 2d4a603ce055..., history 3aa9dc0e8a11...);
+  __pycache__ removed; history server stopped; logs in a temporary working folder (kk_93_e4_logs.tgz); lake.kk not touched (still half-switched).
+
+######## Experiment 5 investigation (2026-12-15, read-only; nothing changed): duplicate keys first, rank only candidate groups
+  Dev protected build (tag dev_build_20261215, read-only query; harness event log removed):
+    DEV dup reject rows 8242 | duplicate groups (event_ids with >1 copy) 8242 | copies per group: [(2, 8242)]
+    DEV events 2156831 | event_id length min/max Row(min(length(event_id))=2, max(length(event_id))=9) | sample E600867...
+  Clickstream raw files are Parquet (column pruning applies). E4 measured facts reused: 107,923,388 raw rows; 429,495 identical duplicates;
+  E4 events-stage steps 337 11.8 min (17.4 GB shuffle), 339 10.7 min, 341 2.1, 347 7.6, 355 5.2, write 6.6; whole-app task time 13,095 s.
+
+######## Experiment 5 (2026-12-15, approved): change made; pre-check (validation step 2) found risk 1 -> stopped before any run
+==== The change (backup pipeline_before_93e5.py):
+  262c262
+  <     u = u.withColumn("content_hash", F.sha2(F.col("raw_payload"), 256))
+  ---
+  >     # Task 9.3 experiment 5 (approved 2026-12-15): content_hash is no longer computed for every row; see below.
+  272,274c272,282
+  <     # Task 9.3 experiment 4 (approved 2026-12-15): raw_payload is not carried through the dedupe shuffle, sort and
+  <     # DISK_ONLY copy (content_hash is already computed from it). Only duplicates need it; it is reattached below.
+  <     valid = u.where(F.col("row_reason").isNull()).drop("raw_payload")
+  ---
+  >     valid = u.where(F.col("row_reason").isNull())
+  >     # Task 9.3 experiment 5 (approved 2026-12-15): find the duplicate event_ids first with a light hash aggregation
+  >     # (only event_id and the basic-check columns are read: no JSON, no hash, no sort), then give only the candidate
+  >     # groups the JSON payload, the content hash, the ranking window and the conflict check. A single row always has
+  >     # rank 1 and one content variant, so winners, conflicts, rejects and payloads are exactly as before. Replaces the
+  >     # experiment 3/4 full-dataset ranking and the experiment 4 payload reattachment; DISK_ONLY persistence is kept.
+  >     from pyspark import StorageLevel
+  >     dupkeys = (valid.groupBy("event_id").agg(F.count(F.lit(1)).alias("_n")).where("_n > 1").select("event_id")
+  >                .persist(StorageLevel.DISK_ONLY))
+  >     cand = (valid.join(F.broadcast(dupkeys), "event_id", "left_semi")
+  >             .withColumn("content_hash", F.sha2(F.col("raw_payload"), 256)))
+  277,281c285
+  <     # Task 9.3 experiment 3 (approved 2026-12-15): the de-duplicated (ranked) result is persisted DISK_ONLY, so the
+  <     # raw read, JSON/fingerprint build and dedupe shuffle run once and are reused by the conflict check, the events and
+  <     # rejected counts and the write. Same rows as before; the conflict check now reads `ranked` (= valid plus _rn).
+  <     from pyspark import StorageLevel
+  <     ranked = valid.withColumn("_rn", F.row_number().over(w)).persist(StorageLevel.DISK_ONLY)
+  ---
+  >     ranked = cand.withColumn("_rn", F.row_number().over(w)).persist(StorageLevel.DISK_ONLY)
+  285c289,291
+  <     kept, dups = ranked.where("_rn = 1"), ranked.where("_rn > 1")
+  ---
+  >     singles = valid.join(F.broadcast(dupkeys), "event_id", "left_anti").drop("raw_payload")
+  >     kept = singles.unionByName(ranked.where("_rn = 1").drop("_rn", "content_hash", "raw_payload"))
+  >     dups = ranked.where("_rn > 1")
+  295,299d300
+  <     # Task 9.3 experiment 4: reattach the original payload to the duplicates only, by their raw-row identity
+  <     # (src_file, src_row_index), which is unique per raw row; same files, same to_json expression -> same text.
+  <     # A lost or doubled row would fail the raw = events + rejected check before anything is written.
+  <     dup_keys = dups.select("src_file", "src_row_index", "event_id", "event_ts")
+  <     dups = u.select("src_file", "src_row_index", "raw_payload").join(F.broadcast(dup_keys), ["src_file", "src_row_index"])
+==== explain() on dev (read-only; build_events only, no writes; harness event log removed); optimized plan of the rejected rows, candidate branch:
+                                +- Union
+                                   :- *(3) Project [event_id#14, session_id#15, customer_id#16L, product_id#17, event_type#31, event_type_raw#32, event_
+                                   :  +- *(3) BroadcastHashJoin [event_id#14], [event_id#239], LeftSemi, BuildRight, false
+                                   :     :- *(3) Project [event_id#14, session_id#15, customer_id#16L, product_id#17, event_type#31, event_type_raw#32, 
+                                   :     :  +- *(3) Project [event_id#14, session_id#15, customer_id#16L, product_id#17, coalesce(element_at(map(keys: [
+                                   :     :     +- *(3) Filter (CASE WHEN ((isnull(event_id#14) OR isnull(cast(event_ts#19 as timestamp))) OR isnull(coal
+                                   :     :        +- *(3) Project [event_id#14, session_id#15, customer_id#16L, product_id#17, event_type#18, event_ts#1
+  Line 16 (below the LeftSemi join) holds StructsToJson = the raw_payload JSON; sha2 is in line 13 (above the join).
+  Facts: (1) key pass = Project[event_id] + basic-check Filter -> partial HashAggregate -> Exchange -> HashAggregate: no JSON, no hash, no sort (as designed);
+  (2) the semi-join is pushed into each layout branch of the union, but NOT below the projection that builds the JSON, so the candidate scan builds the JSON for every valid row;
+  (3) SHA-256 is computed for candidates only; the window (ranking sort) is over candidates only; singles go through a broadcast LeftAnti join (no JSON in the events plan).
+  Per the agreed plan (risk 1), stopped: no dev or full-history run; no tables written; lake.kk, tags, raw data, manifests untouched.
+
+######## Experiment 5 revised (2026-12-15, approved): JSON built only after per-layout candidate filtering
+==== Change since the first E5 code (backup pipeline_before_93e5b.py); the whole E5 change vs E4 is pipeline_before_93e5.py -> pipeline.py:
+  224c224
+  <     parts = []
+  ---
+  >     layouts = []   # Task 9.3 experiment 5 (revised): per layout (raw rows, output columns, payload expression)
+  247,253c247,254
+  <         parts.append(df.select(
+  <             "event_id", "session_id", "customer_id", "product_id", mapped.alias("event_type"),
+  <             F.col("event_type").alias("event_type_raw"), ts.alias("event_ts"), price.alias("price_ghs"),
+  <             price_raw.alias("price_raw"), unit.alias("price_raw_unit"), "device", "city", "referrer", "order_id",
+  <             app.alias("app_version"), F.lit(layout).alias("source_layout"), rel.alias("src_file"),
+  <             F.col("_row_index").alias("src_row_index"), arrival.alias("arrival_date"), price_bad.alias("price_bad"),
+  <             F.to_json(F.struct(*[F.col(c) for c in raw_cols])).alias("raw_payload")))
+  ---
+  >         cols = ["event_id", "session_id", "customer_id", "product_id", mapped.alias("event_type"),
+  >                 F.col("event_type").alias("event_type_raw"), ts.alias("event_ts"), price.alias("price_ghs"),
+  >                 price_raw.alias("price_raw"), unit.alias("price_raw_unit"), "device", "city", "referrer", "order_id",
+  >                 app.alias("app_version"), F.lit(layout).alias("source_layout"), rel.alias("src_file"),
+  >                 F.col("_row_index").alias("src_row_index"), arrival.alias("arrival_date"), price_bad.alias("price_bad")]
+  >         payload = F.to_json(F.struct(*[F.col(c) for c in raw_cols])).alias("raw_payload")
+  >         layouts.append((df, cols, payload))
+  >     parts = [d.select(*c, p) for d, c, p in layouts]          # full rows, exactly as before
+  281c282,291
+  <     cand = (valid.join(F.broadcast(dupkeys), "event_id", "left_semi")
+  ---
+  >     # Task 9.3 experiment 5 (revised, approved 2026-12-15): reduce each layout's RAW rows to the candidate keys
+  >     # BEFORE its JSON column exists (Spark does not push the semi-join below that projection by itself); then the same
+  >     # month filter and basic checks as `valid`. Same payload expression, same rows -> byte-identical raw_payload.
+  >     cparts = [d.join(F.broadcast(dupkeys), "event_id", "left_semi").select(*c, p) for d, c, p in layouts]
+  >     cu = cparts[0]
+  >     for p in cparts[1:]:
+  >         cu = cu.unionByName(p)
+  >     if month:
+  >         cu = cu.where(month_filter("event_ts", month))
+  >     cand = (cu.withColumn("row_reason", reason).where(F.col("row_reason").isNull())
+==== Plan check over EVERY executed query (dev, read-only, no writes; approval condition): 
+  PLANS recorded: 11 queries (collect, count, write events, write rejected); dev rows: events 2156831, rejected 8242
+  JSON (StructsToJson) projections found: 60; placements: {'candidates (LeftSemi below)': 50, 'basic-check rejects (row_reason IS NOT NULL filter below)': 10}
+  queries containing JSON: 8 of 11: ['count', 'count', 'count', 'collect', 'count', 'count', 'write events', 'write rejected']
+  truncated field lists in plan text: 0 (must be 0 for the check to be conclusive)
+  RESULT PASS
+  Rule: each StructsToJson projection sits directly (via Project/Filter/codegen wrappers) on a LeftSemi join (candidates) or on the basic-check reject filter
+  (Spark prints row_reason IS NOT NULL as CASE WHEN ... THEN true ... ELSE false END); every row_number Window has a LeftSemi beneath it. Full plans in kk_93_e5_logs.tgz.
+==== Results
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+  drop probe exit 0
+  HISTORY all into probe (experiment 5, single run): run=r20261215T152005Z-f9401b exit=0 wall=2357s start 15:20:05 end 15:59:22
+     stage reference 8.5 s
+     stage orders 359.2 s
+     stage events 1657.6 s
+     stage promotion_performance 202.5 s
+     [launch] RELEASED run=r20261215T152005Z-f9401b: succeeded; exit 0
+     [pipeline] events: all checks passed before writing: raw 107923388 {'legacy': 35338244, 'new': 72585144} = events 107493893 + rejected 429495 {'duplicate_event_identical': 429495}; events without category 6724517 (of which product_id null 6724517)
+     [pipeline] orders: END guard hour [2026-05-01 00:00:00, +1h) export tie-breaker (decision A): {'lines': 118, 'copies': 118, 'corrected_export_2026-05-02': 76, 'kept_export_2026-06-02': 42}
+     cache warnings: 2185; sort spill messages: 105
+  PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+  PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     events per layout {'new': 72155649, 'legacy': 35338244}; raw per layout (files) {'new': 72585144, 'legacy': 35338244}; month 2024-09: raw 113, events 113, rejects 0
+     clickstream rejects by reason {'duplicate_event_identical': 429495}
+  PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 groups', 'promotion_performance': '74 rows / 1 groups'} differing groups {}
+  PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+  RESULT PASS
+  E5_DONE
+  Labels: single experiment run, cold (fresh Spark session; OS file cache not cleared); tuned code (E1-E5); not a protocol measurement; untuned baseline remains FAILED (2,337 s).
+==== Spark UI comparison (history server; E4 local-1797340334076, E5 local-1797348120430)
+  == E4 events window (stages 334-409): {'input GB': 61.2, 'shuffle write GB': 28.0, 'spill mem GB': 0.0, 'spill disk GB': 0.0, 'task time s': 10705, 'GC s': 349}
+     whole app: {'input GB': 65.0, 'shuffle write GB': 34.8, 'spill mem GB': 8.4, 'spill disk GB': 1.9, 'task time s': 13095, 'GC s': 445}
+     st 337 job 179 tasks  303  11.8 min in   0.0 shR   0.0 shW  17.4 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 339 job 180 tasks  200  10.7 min in   0.0 shR  17.4 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 341 job 181 tasks  200   2.1 min in  12.4 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 347 job 184 tasks  200   7.6 min in  12.4 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 355 job 188 tasks  606   5.2 min in   0.0 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 373 job 197 tasks  200   2.4 min in   5.9 shR   0.0 shW  10.5 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 376 job 198 tasks   32   4.2 min in   0.0 shR  10.5 shW   0.0 spill   0.0/ 0.0 GB  overwrite at NativeMethodAccessorImpl.ja
+  == E5 events window (stages 334-409): {'input GB': 22.8, 'shuffle write GB': 11.6, 'spill mem GB': 8.8, 'spill disk GB': 0.6, 'task time s': 6145, 'GC s': 250}
+     whole app: {'input GB': 26.5, 'shuffle write GB': 18.4, 'spill mem GB': 17.0, 'spill disk GB': 2.5, 'task time s': 8249, 'GC s': 332}
+     st 337 job 179 tasks  303   2.2 min in   0.0 shR   0.0 shW   0.8 spill   8.8/ 0.6 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 343 job 184 tasks  303   1.2 min in   0.0 shR   0.0 shW   0.2 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 356 job 191 tasks  503  13.1 min in   0.1 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 363 job 194 tasks  503   0.9 min in   0.1 shR   0.0 shW   0.0 spill   0.0/ 0.0 GB  count at <unknown>:0
+     st 385 job 203 tasks  503   2.4 min in   5.5 shR   0.0 shW  10.5 spill   0.0/ 0.0 GB  $anonfun$withThreadLocalCaptured$2 at Co
+     st 388 job 204 tasks   36   4.7 min in   0.0 shR  10.5 shW   0.0 spill   0.0/ 0.0 GB  overwrite at NativeMethodAccessorImpl.ja
+  E5: 337 = key pass (event_id + basic-check columns, hash aggregation; shuffle 0.8 GB, spill 8.8/0.6 GB); 343 = candidate rows with JSON + hash (1.2 min);
+  356 = events count over raw singles + candidate winners, filling the unchanged write_events output cache (13.1 min; 2,185 cache warnings vs 888) = now the largest step.
+==== Clean-up: lake.probe dropped (namespaces: kk only); dev tags RESULT PASS (10 tables); lock released; manifest files unchanged (dev 2d4a603ce055..., history 3aa9dc0e8a11...);
+  __pycache__ removed; history server stopped; logs in a temporary working folder (kk_93_e5_logs.tgz); lake.kk not touched (still half-switched).
+
+######## Read-only investigation after experiment 5 (2026-12-15; no code change, no table writes, no full-history run)
+==== Our environment (measured, read-only)
+  Host: Intel Core i7-10510U (4 cores / 8 threads, 1.8 GHz base, laptop U-series), 31.7 GB RAM, SK hynix PC711 NVMe SSD; Windows 11 + Docker Desktop 29.9.2 on WSL2 (kernel 6.18), Docker VM 15.5 GB.
+  Container: 4 CPUs (NanoCpus), 6 GB memory, no extra swap; data and lake on ext4 (/dev/sdd). Spark 4.1.2 local[*], Total Cores 4, driver memory 4g, memory store 2.2 GiB;
+  spark-defaults sets only the Iceberg catalog, event log, UI port and driver memory (shuffle partitions/AQE at Spark defaults; plans show AdaptiveSparkPlan). Raw history 2.1 GB on disk (cohort_1).
+  Our timing = launcher wall clock: Spark start-up, raw-schema gate, all four stages, pre-write checks, writes, reconciliation and run log; excludes the separate verification (~5 min) and the dev check.
+==== E5 stage analysis (from the history-server data already saved)
+  Task run time 8,249 s (CPU 6,456 s, GC 332 s): before events 1,343 s (16%), events 6,145 s (74%), promotions 761 s (9%).
+  Stage 356 (events count, fills write_events' events cache): wall 788 s, run 3,143 s (38% of the whole run), CPU 2,611 s, input 107,923,588 records.
+  Cache: all 2,185 warnings for rdd_875 (the events cache, 503 partitions); 264 blocks written to disk instead; memory store 2.2 GiB.
+  Full raw scans: light counts 38-50 s run each (stages 328, 331, 334); key pass 518 s; candidate pass (all columns decoded) 295 s; basic-check rejects 220 s; write window 382-409 1,685 s.
+==== Dev micro-benchmark (read-only, Spark noop sink; harness event log removed)
+  BENCH events computed, written to noop (no cache): runs [28.3, 16.4, 20.2] s; min 16.4 s
+  BENCH cache fill (events.cache().count()), single run: 34.2 s
+  BENCH events read back from the filled cache, to noop: runs [4.2, 3.5, 3.5] s; min 3.5 s
+  BENCH new layout raw, 4 columns, noop: runs [7.0, 7.1, 8.7] s; min 7.0 s
+  BENCH same + the 2 per-row path regexes, noop: runs [11.9, 9.1, 8.7] s; min 8.7 s
+  BENCH summary (dev, 2,165,073 raw rows): events no-cache 16.4 s; cache fill 34.2 s; cached read 3.5 s; regex extra +1.7 s on 1,451,552 new-layout rows
+
+######## Experiment 6: no events cache; expected counts from a light pass, verified against the written snapshot (approved 2026-12-15)
+==== Change (pipeline.py only: build_events + write_events); backup of the E5 code in a temporary working folder (pipeline_before_93e6.py)
+  306a307,317
+  >     # Task 9.3 experiment 6 (approved 2026-12-15): EXPECTED event counts from a light pass (product_id and the
+  >     # basic-check columns only), so write_events need not materialise and cache 107 M events just to count them.
+  >     # events = (valid - identical duplicates) joined to the catalogue, so each count is valid's minus the duplicates'.
+  >     # These are expectations only: write_events compares them with the read-back of the written snapshot.
+  >     def tally(df):
+  >         r = (df.select("product_id").join(F.broadcast(cat), "product_id", "left")
+  >              .agg(F.count(F.lit(1)).alias("n"), F.count_if(F.col("product_id").isNull()).alias("no_pid"),
+  >                   F.count_if(F.col("category").isNull()).alias("no_cat")).collect()[0])
+  >         return r.n, r.no_pid, r.no_cat
+  >     (vn, vp, vc), (dn, dp, dc) = tally(valid), tally(dups)
+  >     stats.update(expected_events=vn - dn, expected_without_product_id=vp - dp, expected_without_category=vc - dc)
+  1007,1008c1018,1021
+  <     events, rejected = events.cache(), rejected.cache()
+  <     n_ev, n_rej = events.count(), rejected.count()
+  ---
+  >     # Task 9.3 experiment 6: events are NOT cached (the write computes them once); the small rejected cache stays.
+  >     # The events counts below are the EXPECTED counts from build_events; the read-back check after the write is the proof.
+  >     rejected = rejected.cache()
+  >     n_ev, n_rej = stats["expected_events"], rejected.count()
+  1013,1014c1026
+  <     no_cat = events.where(F.col("category").isNull()).count()
+  <     no_pid = events.where(F.col("product_id").isNull()).count()
+  ---
+  >     no_cat, no_pid = stats["expected_without_category"], stats["expected_without_product_id"]
+  1016c1028,1029
+  <         f"rejected {n_rej} {by_reason}; events without category {no_cat} (of which product_id null {no_pid})")
+  ---
+  >         f"rejected {n_rej} {by_reason}; events without category {no_cat} (of which product_id null {no_pid}) "
+  >         f"[events counts expected; verified against the written snapshot after the write]")
+  1040a1054,1061
+  >     # Task 9.3 experiment 6 (user condition): the written snapshot must match the expected counts exactly, or the run fails
+  >     rb = spark.sql(f"SELECT count(*) n, count_if(category IS NULL) c, count_if(product_id IS NULL) p FROM {ev_table} "
+  >                    f"VERSION AS OF {s_ev}" + (f" WHERE {month_sql('event_ts', month)}" if month else "")).collect()[0]
+  >     if (rb.n, rb.c, rb.p) != (n_ev, no_cat, no_pid) or rb_ev != n_ev:
+  >         raise StageStop(config.EXIT_DATA_CHECK, f"events: read-back of snapshot {s_ev} ({rb.n} rows, {rb.c} without category, "
+  >                                                 f"{rb.p} without product_id; snapshot count {rb_ev}) != expected ({n_ev}, {no_cat}, {no_pid})")
+  >     say(f"events: read-back of snapshot {s_ev} matches the expected counts: {rb.n} rows (snapshot count {rb_ev}), "
+  >         f"{rb.c} without category, {rb.p} without product_id")
+==== Plan check (dev, read-only, harness event log removed)
+  E6 events DataFrame cached: False (must be False); queries before the write that compute events (LeftAnti singles path): 0 [] (must be 0); events plan built inside the write: True (must be True)
+  E6 expected counts (dev): events 2,156,831, without category 134,996, without product_id 134,996
+  PLANS recorded: 10 queries (collect, count, write events, write rejected); dev rows: events 2156831, rejected 8242
+  JSON (StructsToJson) projections found: 40; placements: {'candidates (LeftSemi below)': 30, 'basic-check rejects (row_reason IS NOT NULL filter below)': 10}
+  queries containing JSON: 6 of 10: ['count', 'collect', 'count', 'collect', 'write events', 'write rejected']
+  truncated field lists in plan text: 0 (must be 0 for the check to be conclusive)
+  RESULT PASS
+==== Runs (single run each; tuned measurement, cold Spark session)
+  DEV all into probe: exit 0 in 458 s
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+  HISTORY all into probe (experiment 6, single run): run=r20261215T164031Z-81f735 exit=0 wall=2823s start 16:40:31 end 17:27:34
+     stage reference 12.5 s
+     stage orders 525.0 s
+     stage events 1829.1 s
+     stage promotion_performance 274.1 s
+     [pipeline] events: all checks passed before writing: raw 107923388 {'legacy': 35338244, 'new': 72585144} = events 107493893 + rejected 429495 {'duplicate_event_identical': 429495}; events without category 6724517 (of which product_id null 6724517) [events counts expected; verified against the written snapshot after the write]
+     [pipeline] events: read-back of snapshot 1006570072112157554 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 99
+  PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+  PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+  PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 groups', 'promotion_performance': '74 rows / 1 groups'} differing groups {}
+  PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+  RESULT PASS
+  E6_DONE
+==== Spark UI (history server REST API; app local-1797352986546) vs E5
+  Whole app task run: E5 8,249 s -> E6 8,917 s; CPU 6,456 -> 7,000 s; GC 332 -> 268 s; shuffle write 18.4 -> 18.4 GB; spill 17.0/2.5 -> 16.7/2.5 GB.
+  By part (run): before events 1,343 -> 2,002 s (code unchanged, +49%); events 5,883 s vs 6,145 s (-4%); promotions and after 761 -> 1,031 s (code unchanged, +35%).
+  Unchanged events stages also slower: key pass st 337 518 -> 828 s; st 339 101 -> 174 s. Candidate pass 295 -> 291 s (equal).
+  Replaced work: E5 st 356 count+cache fill 3,143 + st 363 220 + write prep st 385 560 + write st 388 1,105 = 5,028 s (CPU 4,022).
+                 E6 st 352 light count 276 + st 362 rejected count 295 + write prep st 378 (builds events) 2,169 + write st 381 1,616 = 4,356 s (CPU 3,441).
+  Write prep st 378: 503 tasks, 12.2 min wall, input 107,923,588 records, shuffle 10.6 GB; Iceberg write st 381: 36 tasks, 6.8 min. Cache warnings 0 (E5 2,185); sort spill messages 99 (E5 105); no OOM.
+==== Clean-up
+  lake.probe dropped through the launcher (namespaces: kk only); dev_build_20261215 tags 10 of 10; lock released; no Spark process left;
+  manifest files unchanged (dev 2d4a603ce055..., history 3aa9dc0e8a11...); __pycache__ removed; history server stopped; logs in a temporary working folder (kk_93_e6_logs.tgz); lake.kk not touched.
+
+######## Read-only investigation: partition, shuffle and AQE tuning (2026-12-15; nothing changed; plan approved by the decision owner afterwards)
+==== Configuration: project sets only catalog, jar, driver.memory 4g, event log, UI port (spark-defaults.conf) and session time zone (kk/spark.py); no shuffle/AQE keys anywhere;
+  E5 and E6 event logs record no shuffle/AQE property (Spark defaults applied). Effective values (read-only session, Spark 4.1.2):
+  shuffle.partitions 200; adaptive.enabled true; coalescePartitions true, parallelismFirst true, minPartitionSize 1 MB; advisoryPartitionSizeInBytes 64 MB;
+  skewJoin true (factor 5, threshold 256 MB); localShuffleReader true; optimizeSkewsInRebalancePartitions true; canChangeCachedPlanOutputPartitioning FALSE;
+  autoBroadcastJoinThreshold 10 MB; files.maxPartitionBytes 128 MB; openCostInBytes 4 MB; master local[*], defaultParallelism 4.
+==== Core use (event logs): all 4 task slots busy E5 2,144 of 2,240 s, E6 2,526 of 2,662 s; idle core-s E5 301, E6 430; longest no-task gap 8 / 14 s.
+==== Raw input: 30 legacy files (max 36.3 MB, 1-2 row groups, 726 MB) + 9,199 new files (max 6.4 MB, 1 row group, 1,333 MB) -> 303 read tasks per scan;
+  27 heavy tasks (3-5 M rows) carry ~80% of scan work (E6 st 337: 687 of 828 run-s; st 378: 1,819 of 2,169); heavy tasks start first (last task < 1.2 s).
+==== Shuffles: AQE active (129 final plans, 91 coalesced reads, 20 local reads); 0 skew joins; BroadcastHashJoin 462-570, SortMergeJoin 206.
+  Not coalesced (inside persisted/cached results): st 339 840 MB / 200 tasks; st 345 207 MB / 200; st 144 345 MB / 200; ranked set keeps 200 partitions (503 = 303 + 200).
+  Promotions st 443/456: 1,664 MB coalesced to 28 tasks (~59 MB), spill 3.6-3.9 GB memory / ~0.9 GB disk each. Write st 381: 10.5 GB -> 36 even tasks, CPU-bound.
+  Task overhead (launch-to-finish minus run): E5 440 s full history; E6 dev 539 of 1,368 slot-s. E6 st 378: 4 tasks ~188 s each launched but not running (765 slot-s; unexplained).
+==== Per-run settings without code change: SPARK_SUBMIT_OPTS=-Dspark.<key>=<value> (launcher passes its environment to spark-submit); tested read-only: values effective and in the event log.
+==== Approved plan: warm-up + baseline repeats (current E6 code, defaults); T1 canChangeCachedPlanOutputPartitioning=true; T2 shuffle.partitions=64;
+  T3 advisoryPartitionSizeInBytes=32m; T4 files.maxPartitionBytes=64m (approved despite the earlier input-split boundary). Dev equivalence before each full run; stop after each experiment.
+
+######## Baseline repeats (current E6 code, Spark defaults; approved 2026-12-15) - PAUSED by the decision owner after the warm-up
+==== b0#1 (WARM-UP, not in the median): run r20261215T180122Z-473349; launcher start_utc 2026-12-15T18:01:22Z, end_utc 18:37:30Z
+  full rebuild wall clock 2,168 s (36.1 min) [launcher record; command: launch.py pipeline.py --stage all --dataset history --namespace probe]
+  20-minute target (< 1,200 s): FAIL. Exit 0; stages: reference 12.2 s, orders 489.3 s, events 1,328.9 s, promotion_performance 177.7 s; cache warnings 0; OOM 0.
+  Read-back = expected (107,493,893; 6,724,517; 6,724,517). Verification (independent of runtime): PASS -
+    PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+    PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,4
+    PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '
+    PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, di
+    RESULT PASS
+  events data files in probe: 37 (layout guard reference).
+==== Pause: user asked to pause after b0#1 without interrupting it. Harness loop (PID 473651) stopped by SIGTERM to that PID only at ~18:25 while b0#1 ran;
+  the launcher (473661) and job continued and finished normally; b0#1 verification and probe drop then run by hand with the harness's own commands.
+  b0#2-#4 not started. After: lake.probe dropped (namespaces: kk only); dev tags 10 of 10; lock released; no Spark process; manifests unchanged (dev 2d4a603ce055..., history 3aa9dc0e8a11...);
+  lake.kk not written; event log kept (eventlog_v2_local-1797357823862); logs in a temporary working folder (kk_93_b0_logs.tgz). Resume: tune.sh b0 3 0 (measured runs only), on approval.
+
+######## Baseline measured runs (resumed on the decision owner's approval; current E6 code, Spark defaults, harness tune.sh b0m 3 0; logged as b0m#1-#3 = b0#2-#4)
+  Each: launcher command launch.py pipeline.py --stage all --dataset history --namespace probe; wall = launcher start_utc to end_utc (harness wall identical); verification separate.
+  b0#2 (measured): run r20261215T191411Z-f8fb22  19:14:11 -> 19:48:31  2,060 s (34.3 min)  target FAIL  checks PASS  stages ref 15.6 / orders 464.1 / events 1,260.5 / promo 150.7 s
+  b0#3 (measured): run r20261215T195337Z-b8ea9f  19:53:37 -> 20:22:52  1,755 s (29.3 min)  target FAIL  checks PASS  stages ref 9.5 / orders 409.1 / events 1,054.2 / promo 139.0 s
+  b0#4 (measured): run r20261215T202751Z-1c139f  20:27:51 -> 20:56:34  1,723 s (28.7 min)  target FAIL  checks PASS  stages ref 8.1 / orders 364.3 / events 1,072.3 / promo 142.9 s
+  Checks per run: reconciliation 9/9; 26 months (107,923,388 = 107,493,893 + 429,495); fingerprints of all 8 tables = E3; orders cross-check; read-back = expected; exit 0; cache warnings 0; OOM 0; events files 37.
+  Start load average (1 min): 0.08 / 4.12 / 3.42 (the last two follow the previous run's verification job; no other activity noted).
+==== Baseline result: median 1,755 s (29.3 min); range 1,723-2,060 s (28.7-34.3 min), spread 337 s; warm-up b0#1 2,168 s (36.1 min) excluded.
+  20-minute target (< 1,200 s): NOT MET in any run (best 1,723 s). Runs got faster in sequence (36.1, 34.3, 29.3, 28.7 min) on identical code and settings.
+==== Safe state: lake.probe dropped after each run (namespaces: kk only); dev tags 10 of 10; lock released; no Spark process; manifests unchanged (dev 2d4a603ce055..., history 3aa9dc0e8a11...);
+  lake.kk not written; code and configuration unchanged; event logs kept; logs in a temporary working folder (kk_93_b0m_logs.tgz). Stopped before T1, as the approved plan required.
+
+==================== Task 9.3 T2: spark.sql.shuffle.partitions 200 -> 64 (approved 2026-12-15; runs 2026-12-15 21:15 to 2026-12-16 00:08 UTC) ====================
+Approved conditions: 64 is an experimental candidate only; one setting changed, passed per run through SPARK_SUBMIT_OPTS (no code or config change);
+  experiment 6 code unchanged; lake.probe only; stop on any failed check; record AQE task counts/sizes and events+orders file layout by month; B1, T64-1, B2, T64-2, B3; stop after five runs.
+==== Code/config hash prefixes before (identical after B3):
+  f6a2f48050bf work/jobs/pipeline.py
+  e5c8b49d0cb9 work/jobs/launch.py
+  e8d96d1bff10 work/jobs/kk/config.py
+  ff50d8aef0a9 work/jobs/kk/schemas.py
+  f4a96ea79e8a work/jobs/kk/spark.py
+  b03f5f106342 spark-defaults.conf
+  3d0aa190f139 docker-compose.yml
+  after: unchanged (all 7 files)
+==== Harness output (SPARK_SUBMIT_OPTS empty for B runs and every verification):
+  T2 DEV T64 start 21:15:55
+  DEV T64: exit 0 in 309 s; run r20261215T211555Z-0b7d64
+  PASS dev, experiment-1 code (lake.probe) = dev build through tag dev_build_20261215, row for row: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+  RESULT PASS
+     drop probe exit 0
+  RUN B1 opts='' start 21:22:37 loadavg 4.46 3.42 2.67
+  HISTORY B1: run=r20261215T212238Z-dc616f exit=0 wall=1772s start 21:22:37 end 21:52:09
+     stage reference 9.8 s
+     stage orders 369.2 s
+     stage events 1079.3 s
+     stage promotion_performance 169.1 s
+     [pipeline] events: read-back of snapshot 1939584977705845058 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 112
+     PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+     PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 g
+     PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+     RESULT PASS
+     LAYOUT events: 37 files, 1,918.5 MB, 26 months; files>1 in months: ['2024-12', '2025-11', '2025-12', '2026-01', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']
+     LAYOUT events by month (files/MB): 2024-09:1/0 2024-10:1/56 2024-11:1/58 2024-12:2/85 2025-01:1/57 2025-02:1/57 2025-03:1/64 2025-04:1/65 2025-05:1/68 2025-06:1/67 2025-07:1/73 2025-08:1/82 2025-09:1/81 2025-10:1/82 2025-11:2/84 2025-12:2/122 2026-01:2/81 2026-02:1/80 2026-03:2/89 2026-04:2/88 2026-05:2/93 2026-06:2/91 2026-07:2/98 2026-08:2/100 2026-09:2/97 2026-10:1/0
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 months; files>1 in months: []
+     LAYOUT order_lines by month (files/MB): 2024-10:1/4 2024-11:1/4 2024-12:1/6 2025-01:1/4 2025-02:1/4 2025-03:1/5 2025-04:1/5 2025-05:1/5 2025-06:1/5 2025-07:1/5 2025-08:1/6 2025-09:1/5 2025-10:1/6 2025-11:1/6 2025-12:1/9 2026-01:1/6 2026-02:1/6 2026-03:1/6 2026-04:1/6 2026-05:1/7 2026-06:1/7 2026-07:1/7 2026-08:1/7 2026-09:1/7
+     LAYOUT order_line_exports: 24 files, 109.8 MB, 24 months; files>1 in months: []
+     LAYOUT order_line_exports by month (files/MB): 2024-10:1/3 2024-11:1/3 2024-12:1/5 2025-01:1/3 2025-02:1/3 2025-03:1/4 2025-04:1/4 2025-05:1/4 2025-06:1/4 2025-07:1/4 2025-08:1/4 2025-09:1/4 2025-10:1/4 2025-11:1/8 2025-12:1/7 2026-01:1/4 2026-02:1/4 2026-03:1/5 2026-04:1/5 2026-05:1/5 2026-06:1/5 2026-07:1/5 2026-08:1/5 2026-09:1/5
+     drop probe exit 0
+  RUN T64-1 opts='-Dspark.sql.shuffle.partitions=64' start 21:57:17 loadavg 3.31 3.93 3.94
+  HISTORY T64-1: run=r20261215T215718Z-ae80b9 exit=0 wall=1770s start 21:57:17 end 22:26:47
+     stage reference 9.7 s
+     stage orders 387.2 s
+     stage events 1067.5 s
+     stage promotion_performance 162.8 s
+     [pipeline] events: read-back of snapshot 4609302695416529629 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 109
+     PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+     PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 g
+     PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+     RESULT PASS
+     LAYOUT events: 45 files, 1,913.4 MB, 26 months; files>1 in months: ['2024-10', '2024-12', '2025-07', '2025-09', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']
+     LAYOUT events by month (files/MB): 2024-09:1/0 2024-10:2/55 2024-11:1/58 2024-12:2/85 2025-01:1/57 2025-02:1/57 2025-03:1/64 2025-04:1/65 2025-05:1/68 2025-06:1/67 2025-07:2/71 2025-08:1/82 2025-09:2/80 2025-10:1/82 2025-11:2/84 2025-12:4/122 2026-01:2/81 2026-02:2/80 2026-03:4/88 2026-04:2/89 2026-05:2/93 2026-06:2/91 2026-07:2/98 2026-08:2/100 2026-09:2/97 2026-10:1/0
+     LAYOUT order_lines: 24 files, 136.1 MB, 24 months; files>1 in months: []
+     LAYOUT order_lines by month (files/MB): 2024-10:1/4 2024-11:1/4 2024-12:1/6 2025-01:1/4 2025-02:1/4 2025-03:1/5 2025-04:1/5 2025-05:1/5 2025-06:1/5 2025-07:1/5 2025-08:1/5 2025-09:1/5 2025-10:1/6 2025-11:1/6 2025-12:1/9 2026-01:1/6 2026-02:1/6 2026-03:1/6 2026-04:1/6 2026-05:1/7 2026-06:1/6 2026-07:1/7 2026-08:1/7 2026-09:1/7
+     LAYOUT order_line_exports: 24 files, 109.8 MB, 24 months; files>1 in months: []
+     LAYOUT order_line_exports by month (files/MB): 2024-10:1/3 2024-11:1/3 2024-12:1/5 2025-01:1/3 2025-02:1/3 2025-03:1/4 2025-04:1/4 2025-05:1/4 2025-06:1/4 2025-07:1/4 2025-08:1/4 2025-09:1/4 2025-10:1/4 2025-11:1/8 2025-12:1/7 2026-01:1/4 2026-02:1/4 2026-03:1/5 2026-04:1/5 2026-05:1/5 2026-06:1/5 2026-07:1/5 2026-08:1/5 2026-09:1/5
+     drop probe exit 0
+  RUN B2 opts='' start 22:31:52 loadavg 3.36 3.80 3.95
+  HISTORY B2: run=r20261215T223152Z-7d33d5 exit=0 wall=1782s start 22:31:52 end 23:01:34
+     stage reference 9.3 s
+     stage orders 398.6 s
+     stage events 1076.7 s
+     stage promotion_performance 162.8 s
+     [pipeline] events: read-back of snapshot 2153380574433661004 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 103
+     PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+     PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 g
+     PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+     RESULT PASS
+     LAYOUT events: 37 files, 1,918.5 MB, 26 months; files>1 in months: ['2024-12', '2025-11', '2025-12', '2026-01', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']
+     LAYOUT events by month (files/MB): 2024-09:1/0 2024-10:1/56 2024-11:1/58 2024-12:2/85 2025-01:1/57 2025-02:1/57 2025-03:1/64 2025-04:1/65 2025-05:1/68 2025-06:1/67 2025-07:1/73 2025-08:1/82 2025-09:1/81 2025-10:1/82 2025-11:2/84 2025-12:2/122 2026-01:2/81 2026-02:1/80 2026-03:2/89 2026-04:2/88 2026-05:2/93 2026-06:2/91 2026-07:2/98 2026-08:2/100 2026-09:2/97 2026-10:1/0
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 months; files>1 in months: []
+     LAYOUT order_lines by month (files/MB): 2024-10:1/4 2024-11:1/4 2024-12:1/6 2025-01:1/4 2025-02:1/4 2025-03:1/5 2025-04:1/5 2025-05:1/5 2025-06:1/5 2025-07:1/5 2025-08:1/6 2025-09:1/5 2025-10:1/6 2025-11:1/6 2025-12:1/9 2026-01:1/6 2026-02:1/6 2026-03:1/6 2026-04:1/6 2026-05:1/7 2026-06:1/7 2026-07:1/7 2026-08:1/7 2026-09:1/7
+     LAYOUT order_line_exports: 24 files, 109.8 MB, 24 months; files>1 in months: []
+     LAYOUT order_line_exports by month (files/MB): 2024-10:1/3 2024-11:1/3 2024-12:1/5 2025-01:1/3 2025-02:1/3 2025-03:1/4 2025-04:1/4 2025-05:1/4 2025-06:1/4 2025-07:1/4 2025-08:1/4 2025-09:1/4 2025-10:1/4 2025-11:1/8 2025-12:1/7 2026-01:1/4 2026-02:1/4 2026-03:1/5 2026-04:1/5 2026-05:1/5 2026-06:1/5 2026-07:1/5 2026-08:1/5 2026-09:1/5
+     drop probe exit 0
+  RUN T64-2 opts='-Dspark.sql.shuffle.partitions=64' start 23:06:25 loadavg 3.40 3.99 4.05
+  HISTORY T64-2: run=r20261215T230625Z-9c6fa0 exit=0 wall=1694s start 23:06:25 end 23:34:39
+     stage reference 9.5 s
+     stage orders 352.0 s
+     stage events 1048.4 s
+     stage promotion_performance 152.5 s
+     [pipeline] events: read-back of snapshot 5045200673688687550 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 113
+     PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+     PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 g
+     PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+     RESULT PASS
+     LAYOUT events: 45 files, 1,913.4 MB, 26 months; files>1 in months: ['2024-10', '2024-12', '2025-07', '2025-09', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']
+     LAYOUT events by month (files/MB): 2024-09:1/0 2024-10:2/55 2024-11:1/58 2024-12:2/85 2025-01:1/57 2025-02:1/57 2025-03:1/64 2025-04:1/65 2025-05:1/68 2025-06:1/67 2025-07:2/71 2025-08:1/82 2025-09:2/80 2025-10:1/82 2025-11:2/84 2025-12:4/122 2026-01:2/81 2026-02:2/80 2026-03:4/88 2026-04:2/89 2026-05:2/93 2026-06:2/91 2026-07:2/98 2026-08:2/100 2026-09:2/97 2026-10:1/0
+     LAYOUT order_lines: 24 files, 136.1 MB, 24 months; files>1 in months: []
+     LAYOUT order_lines by month (files/MB): 2024-10:1/4 2024-11:1/4 2024-12:1/6 2025-01:1/4 2025-02:1/4 2025-03:1/5 2025-04:1/5 2025-05:1/5 2025-06:1/5 2025-07:1/5 2025-08:1/5 2025-09:1/5 2025-10:1/6 2025-11:1/6 2025-12:1/9 2026-01:1/6 2026-02:1/6 2026-03:1/6 2026-04:1/6 2026-05:1/7 2026-06:1/6 2026-07:1/7 2026-08:1/7 2026-09:1/7
+     LAYOUT order_line_exports: 24 files, 109.8 MB, 24 months; files>1 in months: []
+     LAYOUT order_line_exports by month (files/MB): 2024-10:1/3 2024-11:1/3 2024-12:1/5 2025-01:1/3 2025-02:1/3 2025-03:1/4 2025-04:1/4 2025-05:1/4 2025-06:1/4 2025-07:1/4 2025-08:1/4 2025-09:1/4 2025-10:1/4 2025-11:1/8 2025-12:1/7 2026-01:1/4 2026-02:1/4 2026-03:1/5 2026-04:1/5 2026-05:1/5 2026-06:1/5 2026-07:1/5 2026-08:1/5 2026-09:1/5
+     drop probe exit 0
+  RUN B3 opts='' start 23:39:39 loadavg 2.71 3.71 3.92
+  HISTORY B3: run=r20261215T233939Z-e39372 exit=0 wall=1702s start 23:39:39 end 00:08:01
+     stage reference 8.3 s
+     stage orders 372.6 s
+     stage events 1050.4 s
+     stage promotion_performance 147.9 s
+     [pipeline] events: read-back of snapshot 5626523555624856928 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 101
+     PASS reconciliation: 9 equations, all balanced True, scope ['full']; run events [('started', 'full'), ('succeeded', 'full')]
+     PASS every raw clickstream row accounted for per event month, against an independent pyarrow count of the files: 26 months, raw total 107,923,388 = events 107,493,893 + clickstream rejects 429,495; mismatching months {}; null event_ts raw 0 vs rejects without month 0
+     PASS fingerprints of every data table (all columns but run ids; per month/group) = experiment 3 reference: {'products': '1,200 rows / 1 groups', 'promotions': '74 rows / 1 groups', 'correction_list': '1,891 rows / 1 groups', 'events': '107,493,893 rows / 26 groups', 'order_line_exports': '5,310,290 rows / 24 groups', 'order_lines': '5,089,479 rows / 24 groups', 'rejected_rows': '429,502 rows / 2 g
+     PASS cross-check (read-only): orders-family tables in lake.probe = those the failed untuned run committed to lake.kk: {'order_line_exports': '5,310,290 rows, diff 0+0', 'order_lines': '5,089,479 rows, diff 0+0', 'correction_list': '1,891 rows, diff 0+0', 'rejected_rows': '7 rows, diff 0+0'}
+     RESULT PASS
+     LAYOUT events: 37 files, 1,918.5 MB, 26 months; files>1 in months: ['2024-12', '2025-11', '2025-12', '2026-01', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09']
+     LAYOUT events by month (files/MB): 2024-09:1/0 2024-10:1/56 2024-11:1/58 2024-12:2/85 2025-01:1/57 2025-02:1/57 2025-03:1/64 2025-04:1/65 2025-05:1/68 2025-06:1/67 2025-07:1/73 2025-08:1/82 2025-09:1/81 2025-10:1/82 2025-11:2/84 2025-12:2/122 2026-01:2/81 2026-02:1/80 2026-03:2/89 2026-04:2/88 2026-05:2/93 2026-06:2/91 2026-07:2/98 2026-08:2/100 2026-09:2/97 2026-10:1/0
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 months; files>1 in months: []
+     LAYOUT order_lines by month (files/MB): 2024-10:1/4 2024-11:1/4 2024-12:1/6 2025-01:1/4 2025-02:1/4 2025-03:1/5 2025-04:1/5 2025-05:1/5 2025-06:1/5 2025-07:1/5 2025-08:1/6 2025-09:1/5 2025-10:1/6 2025-11:1/6 2025-12:1/9 2026-01:1/6 2026-02:1/6 2026-03:1/6 2026-04:1/6 2026-05:1/7 2026-06:1/7 2026-07:1/7 2026-08:1/7 2026-09:1/7
+     LAYOUT order_line_exports: 24 files, 109.8 MB, 24 months; files>1 in months: []
+     LAYOUT order_line_exports by month (files/MB): 2024-10:1/3 2024-11:1/3 2024-12:1/5 2025-01:1/3 2025-02:1/3 2025-03:1/4 2025-04:1/4 2025-05:1/4 2025-06:1/4 2025-07:1/4 2025-08:1/4 2025-09:1/4 2025-10:1/4 2025-11:1/8 2025-12:1/7 2026-01:1/4 2026-02:1/4 2026-03:1/5 2026-04:1/5 2026-05:1/5 2026-06:1/5 2026-07:1/5 2026-08:1/5 2026-09:1/5
+     drop probe exit 0
+  T2_DONE
+==== Spark properties and plan partition counts from the event logs (reference B1; ignored per-run keys: app name/id/start time, driver host/port, jar URL with random port):
+  PROPS reference local-1797369884573 (kk-pipeline-all-r20261215T212238Z-dc616f): plan partition counts {'SinglePartition n=1 ENSURE_REQUIREMENTS': 549, 'hashpartitioning n=200 ENSURE_REQUIREMENTS': 1346, 'hashpartitioning n=200 REBALANCE_PARTITIONS_BY_COL': 40, 'hashpartitioning n=? ENSURE_REQUIREMENTS': 9}
+  PROPS local-1797371966644 (kk-pipeline-all-r20261215T215718Z-ae80b9): spark property differences vs reference: {'spark.sql.shuffle.partitions': (None, '64')}
+        plan partition counts: {'SinglePartition n=1 ENSURE_REQUIREMENTS': 549, 'hashpartitioning n=64 ENSURE_REQUIREMENTS': 1346, 'hashpartitioning n=64 REBALANCE_PARTITIONS_BY_COL': 40, 'hashpartitioning n=? ENSURE_REQUIREMENTS': 9}
+  PROPS local-1797374030323 (kk-pipeline-all-r20261215T223152Z-7d33d5): spark property differences vs reference: none
+        plan partition counts: {'SinglePartition n=1 ENSURE_REQUIREMENTS': 549, 'hashpartitioning n=200 ENSURE_REQUIREMENTS': 1363, 'hashpartitioning n=200 REBALANCE_PARTITIONS_BY_COL': 40, 'hashpartitioning n=? ENSURE_REQUIREMENTS': 9}
+  PROPS local-1797376100062 (kk-pipeline-all-r20261215T230625Z-9c6fa0): spark property differences vs reference: {'spark.sql.shuffle.partitions': (None, '64')}
+        plan partition counts: {'SinglePartition n=1 ENSURE_REQUIREMENTS': 549, 'hashpartitioning n=64 ENSURE_REQUIREMENTS': 1346, 'hashpartitioning n=64 REBALANCE_PARTITIONS_BY_COL': 40, 'hashpartitioning n=? ENSURE_REQUIREMENTS': 9}
+  PROPS local-1797378088434 (kk-pipeline-all-r20261215T233939Z-e39372): spark property differences vs reference: none
+        plan partition counts: {'SinglePartition n=1 ENSURE_REQUIREMENTS': 549, 'hashpartitioning n=200 ENSURE_REQUIREMENTS': 1350, 'hashpartitioning n=200 REBALANCE_PARTITIONS_BY_COL': 42, 'hashpartitioning n=? ENSURE_REQUIREMENTS': 9}
+  PROPS local-1797369385523 (kk-pipeline-all-r20261215T211555Z-0b7d64): spark property differences vs reference: {'spark.sql.shuffle.partitions': (None, '64')}
+        plan partition counts: {'SinglePartition n=1 ENSURE_REQUIREMENTS': 549, 'hashpartitioning n=64 ENSURE_REQUIREMENTS': 1206, 'hashpartitioning n=64 REBALANCE_PARTITIONS_BY_COL': 40, 'hashpartitioning n=? ENSURE_REQUIREMENTS': 9}
+  (B-run plan entry counts 1,346/1,363/1,350 differ only in how many AQE plan updates were logged; every partition count is 200 in B runs and 64 in T64 runs.)
+==== AQE task counts, partition sizes and speed index (event logs):
+  AQE B1 (local-1797369884573): stages 277, tasks 21486, task run 5,910 s, launch-to-finish overhead 380 slot-s, spill mem 17.7 GB disk 2.6 GB
+      stage  381 overwrite at NativeMethodAccessorImpl.ja shuffle read   10,550 MB in  36 tasks: median  306.2 MB, max  454.0 MB, run    894 s, spill disk 0.00 GB
+      stage  461 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  28 tasks: median   59.5 MB, max   63.7 MB, run    191 s, spill disk 0.96 GB
+      stage  440 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  28 tasks: median   59.5 MB, max   63.7 MB, run    163 s, spill disk 0.92 GB
+      stage  291 collect at /home/jovyan/work/jobs/pipeli shuffle read    1,012 MB in  17 tasks: median   60.7 MB, max   60.9 MB, run     33 s, spill disk 0.00 GB
+      stage  297 collect at /home/jovyan/work/jobs/pipeli shuffle read      922 MB in  16 tasks: median   59.9 MB, max   60.0 MB, run     29 s, spill disk 0.00 GB
+      stage  303 collect at /home/jovyan/work/jobs/pipeli shuffle read      922 MB in  16 tasks: median   59.9 MB, max   60.0 MB, run     29 s, spill disk 0.00 GB
+      stage  339 count at <unknown>:0                     shuffle read      831 MB in 200 tasks: median    4.2 MB, max    4.2 MB, run    119 s, spill disk 0.00 GB
+      stage  235 overwrite at NativeMethodAccessorImpl.ja shuffle read      482 MB in   5 tasks: median  114.6 MB, max  120.3 MB, run     55 s, spill disk 0.00 GB
+      stage  116 $anonfun$withThreadLocalCaptured$2 at Co shuffle read      375 MB in   6 tasks: median   62.9 MB, max   63.8 MB, run     23 s, spill disk 0.00 GB
+  AQE T64-1 (local-1797371966644): stages 277, tasks 15990, task run 5,930 s, launch-to-finish overhead 308 slot-s, spill mem 17.9 GB disk 2.7 GB
+      stage  382 overwrite at NativeMethodAccessorImpl.ja shuffle read   10,549 MB in  35 tasks: median  341.4 MB, max  453.9 MB, run    897 s, spill disk 0.00 GB
+      stage  457 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  36 tasks: median   45.6 MB, max   62.8 MB, run    207 s, spill disk 1.09 GB
+      stage  442 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  36 tasks: median   45.6 MB, max   62.8 MB, run    174 s, spill disk 0.96 GB
+      stage  291 collect at /home/jovyan/work/jobs/pipeli shuffle read      992 MB in  16 tasks: median   62.0 MB, max   62.2 MB, run     37 s, spill disk 0.00 GB
+      stage  303 collect at /home/jovyan/work/jobs/pipeli shuffle read      906 MB in  16 tasks: median   56.6 MB, max   56.7 MB, run     29 s, spill disk 0.00 GB
+      stage  297 collect at /home/jovyan/work/jobs/pipeli shuffle read      906 MB in  16 tasks: median   56.6 MB, max   56.7 MB, run     29 s, spill disk 0.00 GB
+      stage  339 count at <unknown>:0                     shuffle read      781 MB in  64 tasks: median   12.2 MB, max   12.2 MB, run     90 s, spill disk 0.00 GB
+      stage  235 overwrite at NativeMethodAccessorImpl.ja shuffle read      476 MB in   5 tasks: median  108.6 MB, max  113.0 MB, run     57 s, spill disk 0.00 GB
+      stage  116 $anonfun$withThreadLocalCaptured$2 at Co shuffle read      373 MB in   6 tasks: median   64.0 MB, max   64.1 MB, run     23 s, spill disk 0.00 GB
+  AQE B2 (local-1797374030323): stages 278, tasks 21487, task run 5,951 s, launch-to-finish overhead 419 slot-s, spill mem 17.3 GB disk 2.5 GB
+      stage  381 overwrite at NativeMethodAccessorImpl.ja shuffle read   10,550 MB in  36 tasks: median  306.2 MB, max  453.9 MB, run    926 s, spill disk 0.00 GB
+      stage  456 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  28 tasks: median   59.5 MB, max   63.7 MB, run    179 s, spill disk 0.96 GB
+      stage  441 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  28 tasks: median   59.5 MB, max   63.7 MB, run    165 s, spill disk 0.89 GB
+      stage  291 collect at /home/jovyan/work/jobs/pipeli shuffle read    1,012 MB in  17 tasks: median   60.7 MB, max   60.9 MB, run     41 s, spill disk 0.00 GB
+      stage  297 collect at /home/jovyan/work/jobs/pipeli shuffle read      922 MB in  16 tasks: median   59.9 MB, max   60.0 MB, run     32 s, spill disk 0.00 GB
+      stage  303 collect at /home/jovyan/work/jobs/pipeli shuffle read      922 MB in  16 tasks: median   59.9 MB, max   60.0 MB, run     27 s, spill disk 0.00 GB
+      stage  339 count at <unknown>:0                     shuffle read      835 MB in 200 tasks: median    4.2 MB, max    4.2 MB, run     97 s, spill disk 0.00 GB
+      stage  235 overwrite at NativeMethodAccessorImpl.ja shuffle read      482 MB in   5 tasks: median  114.6 MB, max  120.3 MB, run     55 s, spill disk 0.00 GB
+      stage  116 $anonfun$withThreadLocalCaptured$2 at Co shuffle read      375 MB in   6 tasks: median   62.9 MB, max   63.8 MB, run     18 s, spill disk 0.00 GB
+  AQE T64-2 (local-1797376100062): stages 277, tasks 15987, task run 5,686 s, launch-to-finish overhead 315 slot-s, spill mem 18.6 GB disk 2.8 GB
+      stage  382 overwrite at NativeMethodAccessorImpl.ja shuffle read   10,549 MB in  35 tasks: median  341.4 MB, max  453.9 MB, run    874 s, spill disk 0.00 GB
+      stage  457 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  36 tasks: median   45.6 MB, max   62.8 MB, run    170 s, spill disk 1.10 GB
+      stage  442 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  36 tasks: median   45.6 MB, max   62.8 MB, run    157 s, spill disk 0.96 GB
+      stage  291 collect at /home/jovyan/work/jobs/pipeli shuffle read      992 MB in  16 tasks: median   62.0 MB, max   62.2 MB, run     40 s, spill disk 0.00 GB
+      stage  303 collect at /home/jovyan/work/jobs/pipeli shuffle read      906 MB in  16 tasks: median   56.6 MB, max   56.7 MB, run     23 s, spill disk 0.00 GB
+      stage  297 collect at /home/jovyan/work/jobs/pipeli shuffle read      906 MB in  16 tasks: median   56.6 MB, max   56.7 MB, run     28 s, spill disk 0.00 GB
+      stage  339 count at <unknown>:0                     shuffle read      777 MB in  64 tasks: median   12.1 MB, max   12.2 MB, run     90 s, spill disk 0.00 GB
+      stage  235 overwrite at NativeMethodAccessorImpl.ja shuffle read      476 MB in   5 tasks: median  108.6 MB, max  113.0 MB, run     53 s, spill disk 0.00 GB
+      stage  116 $anonfun$withThreadLocalCaptured$2 at Co shuffle read      373 MB in   6 tasks: median   64.0 MB, max   64.1 MB, run     15 s, spill disk 0.00 GB
+  AQE B3 (local-1797378088434): stages 277, tasks 21485, task run 5,709 s, launch-to-finish overhead 412 slot-s, spill mem 17.0 GB disk 2.5 GB
+      stage  381 overwrite at NativeMethodAccessorImpl.ja shuffle read   10,552 MB in  36 tasks: median  306.3 MB, max  454.1 MB, run    891 s, spill disk 0.00 GB
+      stage  456 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  28 tasks: median   59.5 MB, max   63.7 MB, run    163 s, spill disk 0.96 GB
+      stage  441 $anonfun$withThreadLocalCaptured$2 at Co shuffle read    1,664 MB in  28 tasks: median   59.5 MB, max   63.7 MB, run    149 s, spill disk 0.89 GB
+      stage  291 collect at /home/jovyan/work/jobs/pipeli shuffle read    1,012 MB in  17 tasks: median   60.7 MB, max   60.9 MB, run     38 s, spill disk 0.00 GB
+      stage  297 collect at /home/jovyan/work/jobs/pipeli shuffle read      922 MB in  16 tasks: median   59.9 MB, max   60.0 MB, run     31 s, spill disk 0.00 GB
+      stage  303 collect at /home/jovyan/work/jobs/pipeli shuffle read      922 MB in  16 tasks: median   59.9 MB, max   60.0 MB, run     27 s, spill disk 0.00 GB
+      stage  339 count at <unknown>:0                     shuffle read      838 MB in 200 tasks: median    4.2 MB, max    4.2 MB, run     95 s, spill disk 0.00 GB
+      stage  235 overwrite at NativeMethodAccessorImpl.ja shuffle read      482 MB in   5 tasks: median  114.7 MB, max  120.4 MB, run     47 s, spill disk 0.00 GB
+      stage  116 $anonfun$withThreadLocalCaptured$2 at Co shuffle read      375 MB in   6 tasks: median   62.9 MB, max   63.8 MB, run     16 s, spill disk 0.00 GB
+  SCAN B1: 12 stages ([(303, 6), (503, 5), (9199, 1)] task counts), 2,888 task-s, records 863 M
+  SCAN T64-1: 12 stages ([(303, 6), (367, 5), (9199, 1)] task counts), 2,899 task-s, records 863 M
+  SCAN B2: 12 stages ([(303, 6), (503, 5), (9199, 1)] task counts), 2,871 task-s, records 863 M
+  SCAN T64-2: 12 stages ([(303, 6), (367, 5), (9199, 1)] task counts), 2,822 task-s, records 863 M
+  SCAN B3: 12 stages ([(303, 6), (503, 5), (9199, 1)] task counts), 2,801 task-s, records 863 M
+  SCAN303 B1: 6 stages ([(303, 6)] task counts), 1,263 task-s, records 648 M
+  SCAN303 T64-1: 6 stages ([(303, 6)] task counts), 1,170 task-s, records 648 M
+  SCAN303 B2: 6 stages ([(303, 6)] task counts), 1,127 task-s, records 648 M
+  SCAN303 T64-2: 6 stages ([(303, 6)] task counts), 1,110 task-s, records 648 M
+  SCAN303 B3: 6 stages ([(303, 6)] task counts), 1,120 task-s, records 648 M
+==== Comparison (rule: a T64 run counts as faster/slower only if it beats/loses to BOTH neighbouring B runs by more than those neighbours differ, and both T64 runs agree):
+  wall clock: B1 1,772 s | T64-1 1,770 s | B2 1,782 s | T64-2 1,694 s | B3 1,702 s
+  T64-1 vs B1/B2 (neighbours differ 10 s): 2 s and 12 s faster -> not beyond 10 s against B1 -> no measurable difference
+  T64-2 vs B2/B3 (neighbours differ 80 s): 88 s and 8 s faster -> not beyond 80 s against B3 -> no measurable difference
+  VERDICT: no measurable wall-clock improvement from 64. Mechanism confirmed: tasks 21,485-21,487 -> 15,987-15,990 (-26%); 35 cached stages 200 -> 64 tasks; 503-task stages -> 367;
+  launch-to-finish overhead 380/419/412 -> 308/315 slot-s (about 95 slot-s, roughly 24 s of wall clock on 4 slots), smaller than run-to-run drift (B runs span 80 s).
+  Promotions: 28 tasks (median 59.5 MB) -> 36 tasks (median 45.6 MB); run time and disk spill not better (spill 1.9 -> 2.1 GB per run). Events write: 36 -> 35 tasks, max task 454 MB unchanged.
+  20-minute target (< 1,200 s): NOT MET in any of the five runs (best 1,694 s, 28.2 min).
+==== File layout (identical in both T64 runs and in all three B runs, i.e. deterministic):
+  events: B 37 files / 1,918.5 MB, 11 months with >1 file; T64 45 files / 1,913.4 MB, 15 months with >1 file (+8 files).
+    new splits in 2024-10, 2025-07, 2025-09, 2026-02 (2 files each); 2025-12 and 2026-03 go from 2 to 4 files. Cause: 64 hash buckets put more months together in one write task,
+    and AQE then splits those larger buckets, so a month's rows land in more tasks, each writing its own file. This is a worse layout, not an improvement.
+  order_lines: 24 files (one per month) in every run; 137.9 MB (B) vs 136.1 MB (T64), same rows (fingerprints PASS) - compression difference only.
+  order_line_exports: 24 files (one per month), 109.8 MB in every run.
+==== Host: Windows CPU average 61%, max 100% (343 samples, 30 s); largest non-Docker users over the 3 hours: Git Bash, Edge/WebView2, Explorer (a few hundred CPU-s each).
+  Raw-scan speed index (6 stages of 303 tasks, same 648 M records): B1 1,263 | T64-1 1,170 | B2 1,127 | T64-2 1,110 | B3 1,120 task-s: machine faster after B1, then steady.
+==== Safe state: lake.probe dropped after each run (warehouse: kk only); dev tags 10 of 10; lock released; no Spark process; __pycache__ removed; manifests unchanged
+  (dev 2d4a603ce055..., history 3aa9dc0e8a11...); lake.kk not written; code/config hashes unchanged; pipeline and drop event logs kept; read-only check event logs removed
+  (5 T2 verifications, the T2 dev check, 2 post checks, and one left over from baseline b0#4). Stopped after the five runs, as the approved plan required; no T3 or other experiment started.
+==== Decision (decision owner, 2026-12-16): T2 setting 64 REJECTED; default spark.sql.shuffle.partitions=200 retained (no runtime gain; events files 37 -> 45, more months split).
+  Effective value re-checked read-only via kk/spark.py get_spark with no per-run override: spark.sql.shuffle.partitions = 200, spark.sql.adaptive.enabled = true; check event log removed.
+  No file sets it (spark-defaults.conf, kk/spark.py, jobs, docker-compose.yml, .env); container SPARK_SUBMIT_OPTS empty. T1, T3, T4 and AQE-off not started; a gap assessment against the targets requested first.
+
+==================== Step B (approved 2026-12-16): file layout, events, full history ====================
+Layouts: month+zstd = current lake.kk.events read at tag history_build_20261216 (read in place); day+zstd and month+snappy = copies in lake.probe built from it (CTAS).
+Queries (Q1 = Adwoa's mid-lab pattern from the brief: last 90 days by day and category; Q2 = one promotion window; Q3 = a recent 7-day read):
+  each run once as warm-up, then 3 timed runs; answers compared across layouts. Machine 4 CPUs / 6 GB, local[*], shuffle partitions 200.
+==== Attempt 1: run r20261216T044336Z-62013a, exit 1: copies built (day 404.0 s, month+snappy 356.7 s), then my comparison code failed (sorting rows containing nulls:
+  TypeError) before any query was timed. lake.kk untouched (newest commit 04:35:33, before the start 04:43:36; 29 tags). Fix approved: null-safe sort key + --reuse switch.
+==== Attempt 2 (fix approved by the decision owner): run r20261216T045820Z-e23e6f
+  start 04:58:20 loadavg 1.00 3.08 3.42
+  exit 0 end 04:59:24
+  [launch] LOCK ACQUIRED run=r20261216T045820Z-e23e6f origin=terminal job=l_exp.py
+  BUILD ev_day_zstd: reused (built in run r20261216T044336Z-62013a)
+  BUILD ev_month_snappy: reused (built in run r20261216T044336Z-62013a)
+  FILES month_zstd (current): 37 files in 26 partitions, 1,918.5 MB, 107,493,893 rows; file size min 0.01 / median 55.58 / max 82.16 MB
+  FILES day_zstd: 732 files in 732 partitions, 1,787.6 MB, 107,493,893 rows; file size min 0.01 / median 2.36 / max 5.93 MB
+  FILES month_snappy: 37 files in 26 partitions, 2,639.2 MB, 107,493,893 rows; file size min 0.01 / median 76.87 / max 113.99 MB
+  PROMO BLACKFRI25 window UTC 2025-11-28 00:00:00 .. 2025-11-29 00:00:00
+  QUERY Q1 Adwoa 90 days by day x category | month_zstd (current): median 3.32 s, worst 5.24 s (3 runs after a warm-up); result rows 1530
+  QUERY Q1 Adwoa 90 days by day x category | day_zstd: median 3.06 s, worst 3.12 s (3 runs after a warm-up); result rows 1530
+  QUERY Q1 Adwoa 90 days by day x category | month_snappy: median 2.13 s, worst 2.39 s (3 runs after a warm-up); result rows 1530
+  SAME ANSWER Q1 Adwoa 90 days by day x category: True
+  QUERY Q2 one promotion window (BLACKFRI25) | month_zstd (current): median 0.28 s, worst 0.3 s (3 runs after a warm-up); result rows 5
+  QUERY Q2 one promotion window (BLACKFRI25) | day_zstd: median 0.19 s, worst 0.2 s (3 runs after a warm-up); result rows 5
+  QUERY Q2 one promotion window (BLACKFRI25) | month_snappy: median 0.27 s, worst 0.34 s (3 runs after a warm-up); result rows 5
+  SAME ANSWER Q2 one promotion window (BLACKFRI25): True
+  QUERY Q3 recent 7 days (5B-style read) | month_zstd (current): median 0.48 s, worst 0.57 s (3 runs after a warm-up); result rows 5
+  QUERY Q3 recent 7 days (5B-style read) | day_zstd: median 0.25 s, worst 0.26 s (3 runs after a warm-up); result rows 5
+  QUERY Q3 recent 7 days (5B-style read) | month_snappy: median 0.61 s, worst 0.74 s (3 runs after a warm-up); result rows 5
+  SAME ANSWER Q3 recent 7 days (5B-style read): True
+  APP local-1797397105023
+  [launch] RELEASED run=r20261216T045820Z-e23e6f: succeeded; exit 0
+  BYTES Q1 | month_zstd (current): 6 files planned, 294.6 MB, 16,351,581 rows in them
+  BYTES Q1 | day_zstd: 90 files planned, 269.0 MB, 16,034,761 rows in them
+  BYTES Q1 | month_snappy: 6 files planned, 405.1 MB, 16,351,581 rows in them
+  BYTES Q2 | month_zstd (current): 2 files planned, 83.9 MB, 4,670,547 rows in them
+  BYTES Q2 | day_zstd: 1 files planned, 5.9 MB, 381,656 rows in them
+  BYTES Q2 | month_snappy: 2 files planned, 115.8 MB, 4,670,547 rows in them
+  BYTES Q3 | month_zstd (current): 2 files planned, 97.4 MB, 5,429,284 rows in them
+  BYTES Q3 | day_zstd: 7 files planned, 20.0 MB, 1,190,266 rows in them
+  BYTES Q3 | month_snappy: 2 files planned, 134.9 MB, 5,429,284 rows in them
+  Note: Spark's 'Bytes Read' input metric reported ~0 MB for these Iceberg scans, so it is not used. Bytes scanned are taken instead from the Iceberg files metadata:
+  the data files planned after partition and file min/max pruning (read-only, below). The rows read by Spark (event log) equal the rows in the planned files:
+  SCAN Q1 Adwoa 90 days by day x category | day_zstd: records read 16,034,761, scan tasks 26 (median of 3 runs)
+  SCAN Q1 Adwoa 90 days by day x category | month_snappy: records read 16,351,581, scan tasks 7 (median of 3 runs)
+  SCAN Q1 Adwoa 90 days by day x category | month_zstd (current): records read 16,351,581, scan tasks 7 (median of 3 runs)
+  SCAN Q2 one promotion window (BLACKFRI25) | day_zstd: records read 381,656, scan tasks 2 (median of 3 runs)
+  SCAN Q2 one promotion window (BLACKFRI25) | month_snappy: records read 4,670,547, scan tasks 3 (median of 3 runs)
+  SCAN Q2 one promotion window (BLACKFRI25) | month_zstd (current): records read 4,670,547, scan tasks 3 (median of 3 runs)
+  SCAN Q3 recent 7 days (5B-style read) | day_zstd: records read 1,190,266, scan tasks 3 (median of 3 runs)
+  SCAN Q3 recent 7 days (5B-style read) | month_snappy: records read 5,429,284, scan tasks 3 (median of 3 runs)
+  SCAN Q3 recent 7 days (5B-style read) | month_zstd (current): records read 5,429,284, scan tasks 3 (median of 3 runs)
+==== Summary
+  Files: month+zstd 37 files / 1,918.5 MB / median 55.6 MB; day+zstd 732 / 1,787.6 MB / median 2.4 MB (max 5.9); month+snappy 37 / 2,639.2 MB (+38 %) / median 76.9 MB.
+  Q1 (90 days): bytes 294.6 / 269.0 / 405.1 MB; median 3.32 / 3.06 / 2.13 s (month+zstd worst 5.24 s).
+  Q2 (1 day):   bytes  83.9 /   5.9 / 115.8 MB; median 0.28 / 0.19 / 0.27 s.
+  Q3 (7 days):  bytes  97.4 /  20.0 / 134.9 MB; median 0.48 / 0.25 / 0.61 s.   Same answers in every layout: True (Q1, Q2, Q3).
+  Probe copies lake.probe.ev_day_zstd and ev_month_snappy kept for now (dropped through the launcher when no longer needed).
+
+==================== Step C (approved 2026-12-16): mid-lab change on the EXISTING tables, no history rewritten ====================
+Changes: (1) ADR-004: lake.kk.events partition evolution months(event_ts) -> days(event_ts) for data written from now on;
+  (2) order_lines.correction_reason (Finance's reason) added by schema evolution, filled by the corrections MERGE, and back-filled once for lines already corrected.
+==== Code change (pipeline.py, kk/schemas.py; diff against the pre-change copies)
+  175c175,177
+  <         ("is_corrected", "boolean"), ("corrected_on", "date"), ("category", "string"),
+  ---
+  >         ("is_corrected", "boolean"), ("corrected_on", "date"),
+  >         ("correction_reason", "string"),       # Step C mid-lab change (2026-12-16): Finance's reason, set by the corrections MERGE
+  >         ("category", "string"),
+  50c50
+  < net_ghs, is_corrected and corrected_on (= Finance's raised_on) for the applied lines; discount_ghs_original is never
+  ---
+  > net_ghs, is_corrected, corrected_on (= Finance's raised_on) and correction_reason (= Finance's reason; Step C) for the applied lines; discount_ghs_original is never
+  829a830
+  >              .withColumn("correction_reason", F.lit(None).cast("string"))
+  905c906
+  < CORR_COLUMNS = ("discount_ghs", "net_ghs", "is_corrected", "corrected_on")      # the only columns the MERGE may change
+  ---
+  > CORR_COLUMNS = ("discount_ghs", "net_ghs", "is_corrected", "corrected_on", "correction_reason")   # the only columns the MERGE may change
+  940c941
+  <     return out, rejected, applied.select("order_id", "line_no", "correct_discount_ghs", "raised_on"), stats
+  ---
+  >     return out, rejected, applied.select("order_id", "line_no", "correct_discount_ghs", "raised_on", "reason"), stats
+  963c964
+  <                              StructField("raised_on", DateType(), False)])
+  ---
+  >                              StructField("raised_on", DateType(), False), StructField("reason", StringType(), False)])
+  975c976
+  <                            t.is_corrected = true, t.corrected_on = c.raised_on""")
+  ---
+  >                            t.is_corrected = true, t.corrected_on = c.raised_on, t.correction_reason = c.reason""")
+  994a996
+  >     no_reason = spark.sql(f"SELECT count_if(is_corrected AND correction_reason IS NULL) FROM {a} WHERE {where}").collect()[0][0]
+  1003c1005,1006
+  <               "other columns changed": ([0, 0], other)}
+  ---
+  >               "other columns changed": ([0, 0], other),
+  >               "corrected lines without a reason": (0, no_reason)}
+  1032c1035
+  <     spark.sql(f"CREATE TABLE IF NOT EXISTS {ev_table} ({_ddl('events')}) USING iceberg PARTITIONED BY (months(event_ts))")
+  ---
+  >     spark.sql(f"CREATE TABLE IF NOT EXISTS {ev_table} ({_ddl('events')}) USING iceberg PARTITIONED BY (days(event_ts))")   # ADR-004
+  1035,1037c1038,1042
+  <     spec = [f.name for f in spark.sql(f"SELECT * FROM {ev_table}.partitions LIMIT 0").schema["partition"].dataType.fields]
+  <     if spec != ["event_ts_month"]:
+  <         raise TableSchemaMismatch(f"{ev_table}: partition fields {spec}, expected ['event_ts_month']")
+  ---
+  >     # ADR-004 (Step C): the CURRENT partition spec must be days(event_ts). An evolved table keeps its older monthly files
+  >     # under the old spec; DESCRIBE shows the current spec only.
+  >     spec = [r.data_type for r in spark.sql(f"DESCRIBE TABLE {ev_table}").collect() if r.col_name.startswith("Part ")]
+  >     if spec != ["days(event_ts)"]:
+  >         raise TableSchemaMismatch(f"{ev_table}: current partitioning {spec}, expected ['days(event_ts)'] (ADR-004)")
+==== Migration job (run through the launcher; kept here because it is a one-off: a fresh build creates the new layout directly)
+  | """Step C (approved 2026-12-16): the mid-lab change applied to the EXISTING tables of one namespace, without rewriting history.
+  | usage (through the launcher only): launch.py c_migrate.py <namespace kk|probe> <tag name>
+  |   1. preflight: events partitioned by months(event_ts); order_lines without correction_reason (else stop: nothing done)
+  |   2. tag every table at its current snapshot (<tag name>, no max age): the way back
+  |   3. events: REPLACE PARTITION FIELD event_ts_month WITH days(event_ts)  (partition evolution: metadata only, no data rewritten)
+  |   4. order_lines: ADD COLUMN correction_reason string AFTER corrected_on    (schema evolution: metadata only)
+  |   5. ONE MERGE that fills correction_reason from Finance's list for the lines already corrected (applied rows only)
+  |   6. read-back checks; any difference -> exit 11"""
+  | import os, sys; sys.path.insert(0, "/home/jovyan/work/jobs")
+  | from kk import config
+  | from kk.spark import get_spark
+  | ns, tagname = sys.argv[1], sys.argv[2]; assert ns in ("kk", "probe")
+  | run_id = os.environ.get(config.ENV_RUN_ID)
+  | s = get_spark("kk-step-c-migrate", write=True); q = lambda x: s.sql(x).collect()
+  | T = ["products","promotions","correction_list","order_line_exports","order_lines","rejected_rows","events","promotion_performance","pipeline_runs","reconciliation_log"]
+  | t = lambda n: f"lake.{ns}.{n}"
+  | def part(n): return [r.data_type for r in q(f"DESCRIBE TABLE {t(n)}") if r.col_name.startswith("Part ")]
+  | def cur(n): return q(f"SELECT snapshot_id FROM {t(n)}.history WHERE is_current_ancestor ORDER BY made_current_at DESC LIMIT 1")[0][0]
+  | def stop(msg): print("MIGRATE STOP (exit 11):", msg, flush=True); s.stop(); sys.exit(11)
+  | # 1 preflight
+  | p_ev, cols = part("events"), [f.name for f in s.table(t("order_lines")).schema.fields]
+  | print(f"MIGRATE preflight {ns}: events partitioning {p_ev}; order_lines has correction_reason: {'correction_reason' in cols}", flush=True)
+  | if p_ev != ["months(event_ts)"] or "correction_reason" in cols:
+  |     stop("the tables are not in the expected pre-change state: nothing done")
+  | # 2 tags
+  | for n in T:
+  |     q(f"ALTER TABLE {t(n)} CREATE TAG `{tagname}` AS OF VERSION {cur(n)}")
+  | print(f"MIGRATE tagged {tagname} on {len(T)} tables", flush=True)
+  | s_ol0, s_ev0 = cur("order_lines"), cur("events")
+  | # 3 partition evolution
+  | q(f"ALTER TABLE {t('events')} REPLACE PARTITION FIELD event_ts_month WITH days(event_ts) AS event_ts_day")
+  | # 4 schema evolution
+  | q(f"ALTER TABLE {t('order_lines')} ADD COLUMN correction_reason string COMMENT 'Finance''s reason for the correction (correction list)' AFTER corrected_on")
+  | print(f"MIGRATE events partitioning now {part('events')}; events current snapshot unchanged by the evolution: {cur('events') == s_ev0}", flush=True)
+  | # 5 fill the reason for lines already corrected
+  | from pyspark.sql.types import StructType, StructField, StringType, IntegerType
+  | src = StructType([StructField("order_id", StringType(), False), StructField("line_no", IntegerType(), False), StructField("reason", StringType(), False)])
+  | rows = [tuple(r) for r in q(f"SELECT order_id, line_no, reason FROM {t('correction_list')} WHERE match_status = 'applied'")]
+  | n_corr = q(f"SELECT count_if(is_corrected) FROM {t('order_lines')}")[0][0]
+  | if len(rows) != n_corr or len({(r[0], r[1]) for r in rows}) != len(rows):
+  |     stop(f"applied corrections {len(rows)} (distinct lines {len({(r[0], r[1]) for r in rows})}) differ from corrected lines {n_corr}: nothing merged")
+  | s.createDataFrame(rows, src).createOrReplaceTempView("kk_reasons")
+  | prop = "spark.sql.iceberg.snapshot-property.run_id"; s.conf.set(prop, run_id)
+  | try:
+  |     q(f"""MERGE INTO {t('order_lines')} t USING kk_reasons c ON t.order_id = c.order_id AND t.line_no = c.line_no
+  |           WHEN MATCHED AND t.is_corrected THEN UPDATE SET t.correction_reason = c.reason""")
+  | finally:
+  |     s.conf.unset(prop)
+  | s_ol1 = cur("order_lines")
+  | # 6 read-back
+  | keep = [f.name for f in s.table(t("order_lines")).schema.fields if f.name != "correction_reason"]
+  | k = ", ".join(keep); a, b = f"{t('order_lines')} VERSION AS OF {s_ol1}", f"{t('order_lines')} VERSION AS OF {s_ol0}"
+  | diff = [q(f"SELECT count(*) FROM (SELECT {k} FROM {x} EXCEPT ALL SELECT {k} FROM {y})")[0][0] for x, y in ((a, b), (b, a))]
+  | r = q(f"SELECT count(*) n, count_if(is_corrected) c, count_if(is_corrected AND correction_reason IS NULL) cn, count_if(NOT is_corrected AND correction_reason IS NOT NULL) un FROM {a}")[0]
+  | n0 = q(f"SELECT count(*) FROM {b}")[0][0]
+  | by = q(f"SELECT summary['run_id'] FROM {t('order_lines')}.snapshots WHERE snapshot_id = {s_ol1}")[0][0]
+  | match = q(f"SELECT count(*) FROM {a} o JOIN kk_reasons c ON o.order_id = c.order_id AND o.line_no = c.line_no WHERE o.correction_reason <=> c.reason")[0][0]
+  | checks = {"rows unchanged": (n0, r.n), "other columns unchanged (both ways)": ([0, 0], diff), "corrected lines without a reason": (0, r.cn),
+  |           "uncorrected lines with a reason": (0, r.un), "reasons equal Finance's list": (len(rows), match), "MERGE snapshot run_id": (run_id, by)}
+  | for name, (want, got) in checks.items():
+  |     print(f"MIGRATE {'PASS' if want == got else 'FAIL'} {name}: expected {want}, got {got}", flush=True)
+  | bad = [n for n, (w, g) in checks.items() if w != g]
+  | print(f"MIGRATE order_lines {s_ol0} -> {s_ol1}; corrected lines {r.c}; RESULT {'PASS' if not bad else 'FAIL ' + str(bad)}", flush=True)
+  | s.stop(); sys.exit(11 if bad else 0)
+==== Rehearsal in lake.probe (dev data built with the PRE-change code: run r20261216T050440Z-7a3603, exit 0)
+  == R1 migration 05:11:00
+  [launch] LOCK ACQUIRED run=r20261216T051100Z-6be17a origin=terminal job=c_migrate.py
+  MIGRATE preflight probe: events partitioning ['months(event_ts)']; order_lines has correction_reason: False
+  MIGRATE tagged pre_step_c_20261216 on 10 tables
+  MIGRATE events partitioning now ['days(event_ts)']; events current snapshot unchanged by the evolution: True
+  MIGRATE PASS rows unchanged: expected 101727, got 101727
+  MIGRATE PASS other columns unchanged (both ways): expected [0, 0], got [0, 0]
+  MIGRATE PASS corrected lines without a reason: expected 0, got 0
+  MIGRATE PASS uncorrected lines with a reason: expected 0, got 0
+  MIGRATE PASS reasons equal Finance's list: expected 28, got 28
+  MIGRATE PASS MERGE snapshot run_id: expected r20261216T051100Z-6be17a, got r20261216T051100Z-6be17a
+  MIGRATE order_lines 8992049123425612058 -> 8425270555669791491; corrected lines 28; RESULT PASS
+  [launch] RELEASED run=r20261216T051100Z-6be17a: succeeded; exit 0
+  == R2 snapshot 05:11:38
+  MSNAP {'products': '780086', 'promotions': '455521', 'correction_list': '609735', 'order_line_exports': '020657', 'order_lines': '791491', 'rejected_rows': '461307', 'events': '428621', 'promotion_per
+  == R3 month 2025-12 (dev, probe) 05:11:53
+  run=r20261216T051153Z-39cb2c exit=0 wall=150s
+  [pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed, corrected lines without a reason; MERGE snapshot tagged run_id r20261216T051153Z-39cb2c
+  [pipeline] replaced month 2025-12 of lake.probe.events: 136291 rows, snapshot 1293674490721211084
+  == R4 check 05:14:23
+  PASS run log [('started', 'month', '2025-12', 'dev'), ('succeeded', 'month', '2025-12', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 136,291 rows, diff 0+0 vs before; files of other months identical (24): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO events files spec 0: 24 files, 0 days, 24 months, 2,020,540 rows, event_ts 2024-10-01 00:01:06 .. 2026-10-01 00:34:56
+  INFO events files spec 1: 31 files, 31 days, 0 months, 136,291 rows, event_ts 2025-12-01 00:01:36 .. 2025-12-31 23:57:22
+  FAIL layout: month 2025-12 in daily partitions (31 days, 31 files); other months still monthly
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 11 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T051153Z-39cb2c']}
+  RESULT FAIL 1
+  STOPPED R4
+  R_DONE
+  LAY {'spec_id': 0, 'files': 24, 'overlapping_dec': 0, 'dec_month_partition': 0, 'months': 24, 'days': 0}
+  LAY {'spec_id': 1, 'files': 31, 'overlapping_dec': 31, 'dec_month_partition': 0, 'months': 0, 'days': 31}
+  "state": "released"
+  R4 FAIL was a defect in my check (aggregate date bounds across all monthly files), shown by the read-only LAY query above; fix approved by the decision owner (per-file overlap count).
+==== Corrected probe check, probe full rebuild on the evolved tables, then lake.kk
+  == R4b corrected check (probe) 05:17:05
+  PASS run log [('started', 'month', '2025-12', 'dev'), ('succeeded', 'month', '2025-12', 'dev')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 35 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 6,523 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 8,249 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 136,291 rows, diff 0+0 vs before; files of other months identical (24): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO events files spec 0: 24 files, 0 days, 24 months, 2,020,540 rows, event_ts 2024-10-01 00:01:06 .. 2026-10-01 00:34:56; files overlapping 2025-12: 0
+  INFO events files spec 1: 31 files, 31 days, 0 months, 136,291 rows, event_ts 2025-12-01 00:01:36 .. 2025-12-31 23:57:22; files overlapping 2025-12: 31
+  PASS layout: month 2025-12 in daily partitions (31 days, 31 files); other months still monthly
+  PASS correction_reason: 28 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 11 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T051153Z-39cb2c']}
+  RESULT PASS
+  == R5 full rebuild on evolved tables (dev, probe) 05:17:52
+  [launch] LOCK ACQUIRED run=r20261216T051753Z-38bfe9 origin=terminal job=pipeline.py
+  [pipeline] stage reference 8.3 s
+  [pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed, corrected lines without a reason; MERGE snaps
+  [pipeline] stage orders 69.7 s
+  [pipeline] stage events 188.3 s
+  [pipeline] stage promotion_performance 28.3 s
+  [launch] RELEASED run=r20261216T051753Z-38bfe9: succeeded; exit 0
+  == K1 migration lake.kk 05:23:20
+  [launch] LOCK ACQUIRED run=r20261216T052320Z-6f2fd1 origin=terminal job=c_migrate.py
+  MIGRATE preflight kk: events partitioning ['months(event_ts)']; order_lines has correction_reason: False
+  MIGRATE tagged pre_step_c_20261216 on 10 tables
+  MIGRATE events partitioning now ['days(event_ts)']; events current snapshot unchanged by the evolution: True
+  MIGRATE PASS rows unchanged: expected 5089479, got 5089479
+  MIGRATE PASS other columns unchanged (both ways): expected [0, 0], got [0, 0]
+  MIGRATE PASS corrected lines without a reason: expected 0, got 0
+  MIGRATE PASS uncorrected lines with a reason: expected 0, got 0
+  MIGRATE PASS reasons equal Finance's list: expected 1884, got 1884
+  MIGRATE PASS MERGE snapshot run_id: expected r20261216T052320Z-6f2fd1, got r20261216T052320Z-6f2fd1
+  MIGRATE order_lines 7091563587970152748 -> 5726416245141575294; corrected lines 1884; RESULT PASS
+  [launch] RELEASED run=r20261216T052320Z-6f2fd1: succeeded; exit 0
+  == K2 snapshot lake.kk 05:25:26
+  MSNAP {'products': '461961', 'promotions': '861359', 'correction_list': '964351', 'order_line_exports': '641083', 'order_lines': '575294', 'rejected_rows': '325037', 'events': '342386', 'promotion_per
+  == K3 month 2025-12 (history, lake.kk) 05:25:48
+  run=r20261216T052549Z-246045 exit=0 wall=632s
+     stage orders 343.3 s
+     stage events 75.1 s
+     stage promotion_performance 165.5 s
+  [pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed, corrected lines without a reason; MERGE snapshot tagged run_id r20261216T052549Z-246045
+  [pipeline] replaced month 2025-12 of lake.kk.events: 6785351 rows, snapshot 1486627382855427809
+  == K4 check lake.kk 05:36:20
+  PASS run log [('started', 'month', '2025-12', 'history'), ('succeeded', 'month', '2025-12', 'history')]; reconciliation 7 equations balanced True
+  PASS correction_list: whole table 1,891 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS order_line_exports: month 321,352 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS order_lines: month 321,352 rows, diff 0+0 vs before; files of other months identical (23): True; written by this run True
+  PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS events: month 6,785,351 rows, diff 0+0 vs before; files of other months identical (35): True; written by this run True
+  PASS promotion_performance: whole table 74 rows, diff 0+0 vs before (run ids excluded); written by this run True
+  PASS reference tables untouched; changed ['correction_list', 'order_line_exports', 'order_lines', 'rejected_rows', 'events', 'promotion_performance']
+  INFO events files spec 0: 35 files, 0 days, 25 months, 100,708,542 rows, event_ts 2024-09-30 23:19:26 .. 2026-10-01 00:25:20; files overlapping 2025-12: 0
+  INFO events files spec 1: 31 files, 31 days, 0 months, 6,785,351 rows, event_ts 2025-12-01 00:00:00 .. 2025-12-31 23:59:59; files overlapping 2025-12: 31
+  PASS layout: month 2025-12 in daily partitions (31 days, 31 files); other months still monthly
+  PASS correction_reason: 1884 corrected lines in the table, without a reason 0, uncorrected with a reason 0
+  PASS tags: 39 earlier tags unchanged True; new {'order_lines': ['pre_corrections_r20261216T052549Z-246045']}
+  RESULT PASS
+  C_DONE
+==== Final state
+  "state": "released"
+  spark processes: 0; warehouse: kk
+  probe
+  RAW history: mismatches/missing 0
+  RAW dev: mismatches/missing 0
+  pycache dirs: 0
+  changed since Step A: ./work/evidence/task93_output.txt
+  changed since Step A: ./work/jobs/kk/schemas.py
+  changed since Step A: ./work/jobs/pipeline.py
+  raw files = both manifests; project files changed since Step A: only pipeline.py and kk/schemas.py (Step C) and the evidence appended; ADR-004 and the runbook are the step G/B deliverables.
+  lake.probe holds the rehearsal tables and the two Step B layout copies (to be dropped through the launcher).
+
+==================== Step D (approved 2026-12-16): table-maintenance job work/jobs/maintain.py ====================
+Steps per table with --apply: compaction (rewrite_data_files binpack, partitions with >= 5 files under 96 MB, target 128 MB), rewrite_manifests,
+  expire_snapshots (older than --retain-days, default 7; keep newest 5 and every tagged/branch snapshot), remove_orphan_files (older than --orphan-days, default 3, floor 1 day = Iceberg's minimum).
+  Checks after apply: data unchanged (row count + decimal sum of xxhash64 over all columns), tags unchanged and readable, every current data file on disk. Default: dry run.
+==== Attempts that stopped before any change (all in lake.probe; lake.kk untouched; each fix approved by the decision owner)
+  1 r20261216T054450Z-546a5d: ARITHMETIC_OVERFLOW in my checksum (sum of 64-bit hashes) -> decimal(38,0). Also: test setup wrote 1 file, not 6 (Iceberg write distribution) -> distribution-mode none.
+  2 r20261216T055135Z-af1c9c: my small-file query used column 'partition', absent for unpartitioned tables -> group by spec_id there.
+     Then a read-only run of every dry-run query on all 20 tables (probe + kk): all OK:
+       SQLOK lake.probe.products: rows 1,200, partition key spec_id, small-file partitions 0 (0 files), snapshots 2, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.promotions: rows 74, partition key spec_id, small-file partitions 0 (0 files), snapshots 2, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.correction_list: rows 35, partition key spec_id, small-file partitions 1 (32 files), snapshots 3, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.order_line_exports: rows 106,023, partition key partition, small-file partitions 0 (0 files), snapshots 3, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.order_lines: rows 101,727, partition key partition, small-file partitions 0 (0 files), snapshots 6, tagged/branch 5, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.rejected_rows: rows 8,249, partition key spec_id, small-file partitions 1 (207 files), snapshots 6, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.events: rows 2,156,831, partition key partition, small-file partitions 1 (6 files), snapshots 5, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.promotion_performance: rows 74, partition key spec_id, small-file partitions 1 (63 files), snapshots 3, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.pipeline_runs: rows 57, partition key spec_id, small-file partitions 1 (10 files), snapshots 7, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.probe.reconciliation_log: rows 87, partition key spec_id, small-file partitions 1 (12 files), snapshots 3, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.products: rows 1,200, partition key spec_id, small-file partitions 0 (0 files), snapshots 10, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.promotions: rows 74, partition key spec_id, small-file partitions 0 (0 files), snapshots 10, tagged/branch 2, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.correction_list: rows 1,891, partition key spec_id, small-file partitions 1 (200 files), snapshots 15, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.order_line_exports: rows 5,310,290, partition key partition, small-file partitions 0 (0 files), snapshots 16, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.order_lines: rows 5,089,479, partition key partition, small-file partitions 0 (0 files), snapshots 22, tagged/branch 12, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.rejected_rows: rows 429,502, partition key spec_id, small-file partitions 1 (207 files), snapshots 30, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.events: rows 107,493,893, partition key partition, small-file partitions 0 (0 files), snapshots 14, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.promotion_performance: rows 74, partition key spec_id, small-file partitions 1 (57 files), snapshots 8, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.pipeline_runs: rows 48, partition key spec_id, small-file partitions 1 (46 files), snapshots 43, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+       SQLOK lake.kk.reconciliation_log: rows 313, partition key spec_id, small-file partitions 1 (80 files), snapshots 20, tagged/branch 4, would expire (7 d) 0, orphans (3 d) 0
+  3 r20261216T055638Z-c12a11: Iceberg refuses remove_orphan_files with an interval under 24 h, even as a dry run; my probe test used 0 -> floor 1 day; test uses 1 day.
+==== Passing run
+  == D0 setup 06:00:12
+  [launch] LOCK ACQUIRED run=r20261216T060012Z-0e27f9 origin=terminal job=d_setup.py
+  SETUP day 2025-12-15: 4114 rows rewritten as 6 files
+  [launch] RELEASED run=r20261216T060012Z-0e27f9: succeeded; exit 0
+  planted orphan: kk-test-orphan-00000.parquet
+  version-hint before: 12 tables
+  == D1 dry run probe 06:00:33
+  [launch] LOCK ACQUIRED run=r20261216T060033Z-326e96 origin=terminal job=maintain.py
+  [maintain] run r20261216T060033Z-326e96: DRY RUN (nothing is changed) on lake.probe, 10 tables; expire snapshots before 2026-12-16 06:00 (keep newest 5 and all tagged); orphan files older than 2026-12-15 06:00; compaction: partitions with >= 5 files under 128 MB
+  [maintain] products: 1 data files, 0.0 MB, 2 snapshots, 1 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotions: 1 data files, 0.0 MB, 2 snapshots, 1 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] correction_list: 32 data files, 0.2 MB, 3 snapshots, 1 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_line_exports: 24 data files, 2.4 MB, 3 snapshots, 1 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_lines: 24 data files, 3.1 MB, 6 snapshots, 4 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] rejected_rows: 207 data files, 1.3 MB, 6 snapshots, 1 tags; would compact 207 files in 1 partitions; would expire 1 snapshots; orphan files 0
+  [maintain] events: 734 data files, 40.1 MB, 7 snapshots, 1 tags; would compact 6 files in 1 partitions; would expire 1 snapshots; orphan files 1 e.g. kk-test-orphan-00000.parquet
+  [maintain] promotion_performance: 63 data files, 1.3 MB, 3 snapshots, 1 tags; would compact 63 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] pipeline_runs: 10 data files, 0.1 MB, 7 snapshots, 1 tags; would compact 10 files in 1 partitions; would expire 2 snapshots; orphan files 0
+  [maintain] reconciliation_log: 12 data files, 0.0 MB, 3 snapshots, 1 tags; would compact 12 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] DRY RUN complete: nothing was changed
+  [launch] RELEASED run=r20261216T060033Z-326e96: succeeded; exit 0
+  == D2 apply probe 06:01:49
+  [launch] LOCK ACQUIRED run=r20261216T060149Z-5ce366 origin=terminal job=maintain.py
+  [maintain] run r20261216T060149Z-5ce366: APPLY on lake.probe, 10 tables; expire snapshots before 2026-12-16 06:01 (keep newest 5 and all tagged); orphan files older than 2026-12-15 06:01; compaction: partitions with >= 5 files under 128 MB
+  [maintain] products: 1 data files, 0.0 MB, 2 snapshots, 1 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] products: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] promotions: 1 data files, 0.0 MB, 2 snapshots, 1 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotions: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] correction_list: 32 data files, 0.2 MB, 3 snapshots, 1 tags; would compact 32 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] correction_list: compacted 32 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] order_line_exports: 24 data files, 2.4 MB, 3 snapshots, 1 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_line_exports: compacted 0 -> 0 files; manifests 3 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 2.4 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] order_lines: 24 data files, 3.1 MB, 6 snapshots, 4 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_lines: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 3.1 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] rejected_rows: 207 data files, 1.3 MB, 6 snapshots, 1 tags; would compact 207 files in 1 partitions; would expire 1 snapshots; orphan files 0
+  [maintain] rejected_rows: compacted 207 -> 1 files; manifests 3 -> 1; expired: 0 data files, 1 manifests, 2 manifest lists; orphans removed 0; now 1 data files, 0.3 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] events: 734 data files, 40.1 MB, 7 snapshots, 1 tags; would compact 6 files in 1 partitions; would expire 1 snapshots; orphan files 1 e.g. kk-test-orphan-00000.parquet
+  [maintain] events: compacted 6 -> 1 files; manifests 3 -> 1; expired: 33 data files, 6 manifests, 3 manifest lists; orphans removed 1; now 729 data files, 40.1 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] promotion_performance: 63 data files, 1.3 MB, 3 snapshots, 1 tags; would compact 63 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotion_performance: compacted 63 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] pipeline_runs: 10 data files, 0.1 MB, 7 snapshots, 1 tags; would compact 10 files in 1 partitions; would expire 2 snapshots; orphan files 0
+  [maintain] pipeline_runs: compacted 10 -> 1 files; manifests 8 -> 1; expired: 0 data files, 0 manifests, 3 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] reconciliation_log: 12 data files, 0.0 MB, 3 snapshots, 1 tags; would compact 12 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] reconciliation_log: compacted 12 -> 1 files; manifests 4 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] RESULT PASS
+  [launch] RELEASED run=r20261216T060149Z-5ce366: succeeded; exit 0
+  wall 170s exit 0
+  == D3 independent checks 06:04:39
+  planted orphan still on disk: 0
+  version-hint after: 12 tables
+  day 2025-12-15 parquet files on disk: 19
+  == K dry run lake.kk (defaults) 06:04:39
+  [launch] LOCK ACQUIRED run=r20261216T060439Z-ea82ec origin=terminal job=maintain.py
+  [maintain] run r20261216T060439Z-ea82ec: DRY RUN (nothing is changed) on lake.kk, 10 tables; expire snapshots before 2026-12-09 06:04 (keep newest 5 and all tagged); orphan files older than 2026-12-13 06:04; compaction: partitions with >= 5 files under 128 MB
+  [maintain] products: 1 data files, 0.0 MB, 10 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotions: 1 data files, 0.0 MB, 10 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] correction_list: 200 data files, 1.2 MB, 15 snapshots, 3 tags; would compact 200 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_line_exports: 24 data files, 109.8 MB, 16 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_lines: 24 data files, 137.9 MB, 22 snapshots, 13 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] rejected_rows: 207 data files, 17.5 MB, 30 snapshots, 3 tags; would compact 207 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] events: 66 data files, 1,908.7 MB, 14 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotion_performance: 57 data files, 1.2 MB, 8 snapshots, 3 tags; would compact 57 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] pipeline_runs: 46 data files, 0.3 MB, 43 snapshots, 3 tags; would compact 46 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] reconciliation_log: 80 data files, 0.3 MB, 20 snapshots, 3 tags; would compact 80 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] DRY RUN complete: nothing was changed
+  [launch] RELEASED run=r20261216T060439Z-ea82ec: succeeded; exit 0
+  D_DONE
+==== Notes
+  - Probe test: 6 small files of 2025-12-15 compacted to 1; planted 2-day-old orphan removed; expiry with --retain-days 0 deleted 33 old data files of events, tagged snapshots stayed readable;
+    version-hint.text present for all 12 probe tables after orphan removal. 19 parquet files remain in that day folder: the compacted file plus 18 from the three setup runs, still referenced by the newest 5 snapshots (RETAIN_LAST).
+  - Limitation found: the maintenance commits do NOT carry snapshot property run_id (newest snapshot 'replace', run_id None): the Iceberg procedures ignore the session snapshot-property setting.
+    Maintenance commits are identified by operation 'replace', commit time and the launcher record of the run.
+  - lake.kk dry run (defaults): would compact correction_list 200, rejected_rows 207, promotion_performance 57, pipeline_runs 46, reconciliation_log 80 files (one partition each);
+    events, order tables, reference tables: nothing to compact; 0 snapshots to expire (all < 7 days old); 0 orphan files. No permanent deletion. Not applied (awaiting the decision owner's approval).
+
+==================== Step D applied to lake.kk (approved 2026-12-16), an unexpected effect, and its correction (option A, approved) ====================
+==== Apply, defaults
+  exit 0 wall 756s
+  [launch] LOCK ACQUIRED run=r20261216T060839Z-14cbe6 origin=terminal job=maintain.py
+  [maintain] run r20261216T060839Z-14cbe6: APPLY on lake.kk, 10 tables; expire snapshots before 2026-12-09 06:08 (keep newest 5 and all tagged); orphan files older than 2026-12-13 06:08; compaction: partitions with >= 5 files under 128 MB
+  [maintain] products: 1 data files, 0.0 MB, 10 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] products: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] promotions: 1 data files, 0.0 MB, 10 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotions: compacted 0 -> 0 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] correction_list: 200 data files, 1.2 MB, 15 snapshots, 3 tags; would compact 200 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] correction_list: compacted 200 -> 1 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.1 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] order_line_exports: 24 data files, 109.8 MB, 16 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_line_exports: compacted 0 -> 0 files; manifests 3 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 109.8 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] order_lines: 24 data files, 137.9 MB, 22 snapshots, 13 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_lines: compacted 0 -> 0 files; manifests 4 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 24 data files, 137.9 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] rejected_rows: 207 data files, 17.5 MB, 30 snapshots, 3 tags; would compact 207 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] rejected_rows: compacted 207 -> 1 files; manifests 3 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 16.7 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] events: 66 data files, 1,908.7 MB, 14 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] events: compacted 35 -> 701 files; manifests 2 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 732 data files, 1,788.3 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] promotion_performance: 57 data files, 1.2 MB, 8 snapshots, 3 tags; would compact 57 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotion_performance: compacted 57 -> 1 files; manifests 3 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] pipeline_runs: 46 data files, 0.3 MB, 43 snapshots, 3 tags; would compact 46 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] pipeline_runs: compacted 46 -> 1 files; manifests 44 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] reconciliation_log: 80 data files, 0.3 MB, 20 snapshots, 3 tags; would compact 80 files in 1 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] reconciliation_log: compacted 80 -> 1 files; manifests 21 -> 1; expired: 0 data files, 0 manifests, 0 manifest lists; orphans removed 0; now 1 data files, 0.0 MB; newest snapshot replace run_id None; CHECK PASS (data unchanged True, tags unchanged True, tags readable True, current files present True)
+  [maintain] RESULT PASS
+  [launch] RELEASED run=r20261216T060839Z-14cbe6: succeeded; exit 0
+  "state": "released"
+  version-hint: 10 tables
+==== Unexpected: events 'compacted 35 -> 701 files'. The dry run had reported 0 to compact.
+  Cause: Iceberg's compaction always rewrites files written under an older partition spec into the current spec, whatever their size; my dry-run estimate
+  counted only small files. Effect: the 35 monthly history files rewritten into daily files (732 files, median 2.4 MB). Data identical (checksum), nothing deleted. Read-only check:
+  EVSNAP 2026-12-16 06:19:32.171000 4774138770655852143 parent 3639445809273602822 replace None added None deleted None
+  EVSNAP 2026-12-16 06:19:31.548000 3639445809273602822 parent 1486627382855427809 replace None added 701 deleted 35
+  EVSNAP 2026-12-16 05:33:31.142000 1486627382855427809 parent 8721175102024342386 overwrite r20261216T052549Z-246045 added 31 deleted 2
+  EVSNAP 2026-12-16 04:33:16.015000 8721175102024342386 parent 1037048814041123960 overwrite r20261216T042458Z-2bced2 added 2 deleted 2
+  EVNOW {'spec_id': 1, 'n': 732, 'days': 732, 'months': 0, 'med': 2.36}
+==== Correction (option A): rollback of events to the pre-maintenance snapshot (runbook §4b, first real use) + maintain.py skips compaction on tables with older-spec files
+  == F1 rollback events 06:56:08
+  [launch] LOCK ACQUIRED run=r20261216T065608Z-c43ec5 origin=terminal job=d_rollback.py
+  ROLLBACK before: current 4774138770655852143 rows 107,493,893; target 1486627382855427809 rows 107,493,893; same content: True
+  ROLLBACK procedure: previous 4774138770655852143 -> current 1486627382855427809
+  ROLLBACK PASS current = target: expected 1486627382855427809, got 1486627382855427809
+  ROLLBACK PASS content unchanged: expected (107493893, Decimal('5669916910477612689878')), got (107493893, Decimal('5669916910477612689878'))
+  ROLLBACK PASS tags unchanged: expected {'pre_step_c_20261216': 8721175102024342386, 'dev_build_20261215': 2499370402057731637, 'history_build_20261216': 6508351676341372913}, got {'pre_step_c_20261216': 8721175102024342386, 'dev_build_20261215': 2499370402057731637, 'history_build_20261216': 6508351676341372913}
+  ROLLBACK PASS layout (spec 0 monthly, spec 1 daily): expected {0: 35, 1: 31}, got {1: 31, 0: 35}
+  ROLLBACK RESULT PASS
+  [launch] RELEASED run=r20261216T065608Z-c43ec5: succeeded; exit 0
+  == F2 dry run lake.kk (fixed job) 06:59:04
+  [launch] LOCK ACQUIRED run=r20261216T065905Z-cf6db8 origin=terminal job=maintain.py
+  [maintain] run r20261216T065905Z-cf6db8: DRY RUN (nothing is changed) on lake.kk, 10 tables; expire snapshots before 2026-12-09 06:59 (keep newest 5 and all tagged); orphan files older than 2026-12-13 06:59; compaction: partitions with >= 5 files under 128 MB
+  [maintain] products: 1 data files, 0.0 MB, 11 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] promotions: 1 data files, 0.0 MB, 11 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] correction_list: 1 data files, 0.1 MB, 17 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_line_exports: 24 data files, 109.8 MB, 17 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] order_lines: 24 data files, 137.9 MB, 23 snapshots, 13 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] rejected_rows: 1 data files, 16.7 MB, 32 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] events: 66 data files, 1,908.7 MB, 16 snapshots, 3 tags; would compact 0 files in 0 partitions (SKIPPED: 35 files in an older partition spec would be rewritten; --migrate-layout to allow); would expire 0 snapshots; orphan files 0
+  [maintain] promotion_performance: 1 data files, 0.0 MB, 10 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] pipeline_runs: 1 data files, 0.0 MB, 45 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] reconciliation_log: 1 data files, 0.0 MB, 22 snapshots, 3 tags; would compact 0 files in 0 partitions; would expire 0 snapshots; orphan files 0
+  [maintain] DRY RUN complete: nothing was changed
+  [launch] RELEASED run=r20261216T065905Z-cf6db8: succeeded; exit 0
+  F_DONE
+  The 701 daily files of the rolled-back compaction stay on disk, referenced only by the two maintenance snapshots, until expiry deletes them (after 7 days).
+
+==================== Step E (approved 2026-12-16): Pandas baseline, Adwoa's analyst_promo_report.py UNCHANGED, in the pinned 2 GB / 2 CPU 'pandas' container ====================
+Method: docker compose --profile baseline run (mem_limit 2g, memswap 2g, cpus 2; cgroup memory.max 2147483648 checked). Scale = the most recent N days of the full history:
+  clickstream folders (ingest_date / legacy year-month) and order exports in the window, linked read-only into /tmp of the container; reference files as is. Output CSV to /tmp (not kept).
+  Peak memory: the script's own peak RSS (getrusage of the child) and the container's cgroup memory.peak; OOM kill from cgroup memory.events. pandas 2.2.3, pyarrow 24.0.0.
+==== Runs
+  == 07:04:10 DS=dev DAYS=all
+  WINDOW DS=dev DAYS=all files=9224 size=113M 
+  reading 9,198 files from /home/jovyan/data/dev/clickstream
+  reading 25 files from /home/jovyan/data/dev/orders
+  loaded 2,165,073 events and 106,023 order lines in 40s
+  wrote 74 promotions to /tmp/promo_report.csv in 42s
+  RESULT exit=0 wall=43s python_peak_rss=1541MB container_peak=1615MB oom_kill=0
+  REPORT rows 74
+  == 07:04:55 DS=history DAYS=7
+  WINDOW DS=history DAYS=7 files=12 size=25M from 2026-09-24 to 2026-10-01
+  reading 10 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 1,215,488 events and 256,672 order lines in 2s
+  wrote 74 promotions to /tmp/promo_report.csv in 4s
+  RESULT exit=0 wall=5s python_peak_rss=816MB container_peak=774MB oom_kill=0
+  REPORT rows 74
+  == 07:05:13 DS=history DAYS=10
+  WINDOW DS=history DAYS=10 files=15 size=33M from 2026-09-21 to 2026-10-01
+  reading 13 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 1,711,955 events and 256,672 order lines in 2s
+  wrote 74 promotions to /tmp/promo_report.csv in 4s
+  RESULT exit=0 wall=4s python_peak_rss=1095MB container_peak=1043MB oom_kill=0
+  REPORT rows 74
+  == 07:05:19 DS=history DAYS=14
+  WINDOW DS=history DAYS=14 files=19 size=47M from 2026-09-17 to 2026-10-01
+  reading 17 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 2,639,134 events and 256,672 order lines in 3s
+  wrote 74 promotions to /tmp/promo_report.csv in 5s
+  RESULT exit=0 wall=6s python_peak_rss=1503MB container_peak=1468MB oom_kill=0
+  REPORT rows 74
+  == 07:05:26 DS=history DAYS=18
+  WINDOW DS=history DAYS=18 files=23 size=58M from 2026-09-13 to 2026-10-01
+  reading 21 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 3,281,393 events and 256,672 order lines in 4s
+  wrote 74 promotions to /tmp/promo_report.csv in 6s
+  RESULT exit=0 wall=7s python_peak_rss=1812MB container_peak=1763MB oom_kill=0
+  REPORT rows 74
+  == 07:05:35 DS=history DAYS=21
+  WINDOW DS=history DAYS=21 files=26 size=67M from 2026-09-10 to 2026-10-01
+  reading 24 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 3,825,903 events and 256,672 order lines in 5s
+  wrote 74 promotions to /tmp/promo_report.csv in 8s
+  RESULT exit=0 wall=9s python_peak_rss=2099MB container_peak=2047MB oom_kill=0
+  REPORT rows 74
+  == 07:05:47 DS=history DAYS=30
+  WINDOW DS=history DAYS=30 files=36 size=98M from 2026-09-01 to 2026-10-01
+  reading 33 files from /tmp/sub/clickstream
+  RESULT exit=-9 wall=5s python_peak_rss=2108MB container_peak=2048MB oom_kill=1
+  == 07:05:55 DS=history DAYS=all
+  WINDOW DS=history DAYS=all files=9255 size=2.1G 
+  reading 9,229 files from /home/jovyan/data/history/clickstream
+  RESULT exit=-9 wall=33s python_peak_rss=2107MB container_peak=2048MB oom_kill=1
+  == 07:06:39 DS=history DAYS=21
+  WINDOW DS=history DAYS=21 files=26 size=67M from 2026-09-10 to 2026-10-01
+  reading 24 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 3,825,903 events and 256,672 order lines in 4s
+  wrote 74 promotions to /tmp/promo_report.csv in 7s
+  RESULT exit=0 wall=8s python_peak_rss=2076MB container_peak=2020MB oom_kill=0
+  REPORT rows 74
+  == 07:06:48 DS=history DAYS=21
+  WINDOW DS=history DAYS=21 files=26 size=67M from 2026-09-10 to 2026-10-01
+  reading 24 files from /tmp/sub/clickstream
+  reading 1 files from /tmp/sub/orders
+  loaded 3,825,903 events and 256,672 order lines in 4s
+  wrote 74 promotions to /tmp/promo_report.csv in 7s
+  RESULT exit=0 wall=8s python_peak_rss=2078MB container_peak=2020MB oom_kill=0
+  REPORT rows 74
+  == 07:06:58 DS=history DAYS=22
+  WINDOW DS=history DAYS=22 files=27 size=70M from 2026-09-09 to 2026-10-01
+  reading 25 files from /tmp/sub/clickstream
+  RESULT exit=-9 wall=4s python_peak_rss=2108MB container_peak=2048MB oom_kill=1
+  == 07:07:04 DS=history DAYS=24
+  WINDOW DS=history DAYS=24 files=29 size=75M from 2026-09-07 to 2026-10-01
+  reading 27 files from /tmp/sub/clickstream
+  RESULT exit=-9 wall=5s python_peak_rss=2107MB container_peak=2048MB oom_kill=1
+  == 07:07:11 DS=history DAYS=27
+  WINDOW DS=history DAYS=27 files=32 size=85M from 2026-09-04 to 2026-10-01
+  reading 30 files from /tmp/sub/clickstream
+  RESULT exit=-9 wall=5s python_peak_rss=2108MB container_peak=2048MB oom_kill=1
+==== Result
+  Largest scale survived: 21 days of history = 3,825,903 events + 256,672 order lines (3 of 3 runs, exit 0, peak RSS 2,076-2,099 MB, container at 2,020-2,047 of 2,048 MB).
+  22 days (and 24, 27, 30, the full history): killed by the kernel OOM killer (exit -9 = SIGKILL, oom_kill=1), always during load_folder() of the clickstream,
+  before the 'loaded' line: the script reads every file whole (all columns) into a list of DataFrames and then concatenates them, so the list and the result coexist.
+  Full history (9,229 clickstream files, 107.5 M events, 2.1 GB of Parquet): killed after 33 s while reading.
+  Memory slope (10 -> 21 days): (2,099 - 1,095) MB / (3,825,903 - 1,711,955) events = about 0.50 KB per event at peak.
+  Estimate only (not measured): full history 107.5 M events x 0.50 KB = about 51 GB at peak; triple volume = about 150 GB. The survivable window is about 3.6 % of the events.
+  Dev dataset (2 % scale, all 26 months, 2.17 M events in 9,198 files): exit 0, 43 s, peak RSS 1,541 MB.
+==== Spark side (decision 2026-12-16: the existing verified full-history build, not a new port): run r20261216T022519Z-055be7, app local-1797388037469,
+  1,760 s launcher wall clock, exit 0, 107,493,893 events + 5,089,479 order lines, 4 CPUs / 6 GB container, driver memory 4g. Read-only extraction from its event log
+  (pipeline-stage windows from the run log; the reference stage window from its own measured seconds):
+  UI app local-1797388037469: 1,641 s, 278 completed stage attempts, 21,495 tasks
+  UI pipeline stage reference (16 s): 14 stages, 28 tasks, task time 12 s (GC 0 s), input 0.00 GB, shuffle read 0.00 GB / write 0.00 GB, spill memory 0.00 GB / disk 0.00 GB, task median 0.16 s, max 1.5 s
+  UI pipeline stage orders (399 s): 156 stages, 4,722 tasks, task time 1,375 s (GC 49 s), input 3.69 GB, shuffle read 4.88 GB / write 4.88 GB, spill memory 0.67 GB / disk 0.05 GB, task median 0.03 s, max 25.2 s
+  UI pipeline stage events (1,068 s): 41 stages, 15,471 tasks, task time 3,907 s (GC 124 s), input 0.91 GB, shuffle read 11.60 GB / write 11.60 GB, spill memory 8.37 GB / disk 0.57 GB, task median 0.02 s, max 76.0 s
+  UI pipeline stage promotion_performance (156 s): 63 stages, 1,264 tasks, task time 577 s (GC 15 s), input 0.01 GB, shuffle read 3.60 GB / write 1.94 GB, spill memory 7.59 GB / disk 1.87 GB, task median 0.01 s, max 10.7 s
+  UI whole run: 278 stages, 21,495 tasks, task time 5,872 s (GC 188 s), input 4.61 GB, shuffle read 20.08 GB / write 18.42 GB, spill memory 16.63 GB / disk 2.49 GB, task median 0.02 s, max 76.0 s
+  UI heaviest stage 379 (360 s) '$anonfun$withThreadLocalCaptured$2 at CompletableFuture.java': 1 stages, 503 tasks, task time 1,433 s (GC 34 s), input 0.11 GB, shuffle read 0.00 GB / write 10.55 GB, spill memory 0.00 GB / disk 0.00 GB, task median 0.46 s, max 76.0 s; skew max/median 163.7x
+  UI heaviest stage 382 (232 s) 'overwrite at NativeMethodAccessorImpl.java:0': 1 stages, 36 tasks, task time 909 s (GC 28 s), input 0.00 GB, shuffle read 10.55 GB / write 0.00 GB, spill memory 0.00 GB / disk 0.00 GB, task median 27.49 s, max 42.6 s; skew max/median 1.5x
+  UI heaviest stage 338 (123 s) '$anonfun$withThreadLocalCaptured$2 at CompletableFuture.java': 1 stages, 303 tasks, task time 488 s (GC 15 s), input 0.02 GB, shuffle read 0.00 GB / write 0.84 GB, spill memory 8.37 GB / disk 0.57 GB, task median 0.27 s, max 23.8 s; skew max/median 87.8x
+  UI heaviest stage 344 (72 s) '$anonfun$withThreadLocalCaptured$2 at CompletableFuture.java': 1 stages, 303 tasks, task time 287 s (GC 11 s), input 0.02 GB, shuffle read 0.00 GB / write 0.21 GB, spill memory 0.00 GB / disk 0.00 GB, task median 0.25 s, max 22.4 s; skew max/median 89.1x
+  UI heaviest stage 363 (55 s) 'count at <unknown>:0': 1 stages, 503 tasks, task time 211 s (GC 10 s), input 0.11 GB, shuffle read 0.00 GB / write 0.00 GB, spill memory 0.00 GB / disk 0.00 GB, task median 0.18 s, max 8.0 s; skew max/median 45.2x
+  UI heaviest stage 328 (53 s) 'parquet at NativeMethodAccessorImpl.java:0': 1 stages, 9,199 tasks, task time 7 s (GC 6 s), input 0.00 GB, shuffle read 0.00 GB / write 0.00 GB, spill memory 0.00 GB / disk 0.00 GB, task median 0.02 s, max 0.1 s; skew max/median 6.1x
+  Not available: peak JVM heap. This event log has no per-stage executor memory metrics (all zero), so no Spark peak-memory figure is claimed.
+  Note: Spark's input-bytes metric is unreliable for Iceberg scans (Step B), so 'input' above mainly reflects the raw Parquet reads.
+==== Comparison (measured)
+  Pandas, 2 GB: dies loading the clickstream above 21 days (3.8 M events); never reaches the analysis.
+  Spark, 6 GB: the whole history (107.5 M events, 28x the Pandas limit) completes in 1,760 s. Where memory runs short it spills instead of dying:
+  16.6 GB spilled in memory and 2.5 GB to disk over the run, most in the events stage (8.4 GB) and the promotion stage (7.6 GB, 1.9 GB to disk).
+  Uneven work: the heaviest stage (379, 360 s) has a 76 s slowest task against a 0.46 s median (164x); the events write (382, 232 s) reads 10.6 GB of shuffle in 36 tasks.
+
+==== ADR-005 fact check (read-only, 2026-12-16, pyarrow metadata of /home/jovyan/data/history/clickstream)
+  RAW legacy: 30 files, 35,338,244 rows; largest 1,768,825 rows (2 row groups); files >= 1M rows: 20; median 1,543,511 rows
+  RAW new: 9,199 files, 72,585,144 rows; largest 429,495 rows (1 row group); median 1,339 rows; no file >= 2 M rows in either layout
+  => the 3-5 M-row read tasks are 2-3 legacy files packed into one 128 MB split (spark.sql.files.maxPartitionBytes default).
+
+==== Step L: figures for client_memo.md (read-only queries of full-history lake.kk, app kk-tr-check, event logs removed)
+  Q [Row(baseline_quality='full', n=74)]
+  RUNIDS [Row(_run_id='r20261216T052549Z-246045', count(1)=7), Row(_run_id='r20261216T022519Z-055be7', count(1)=67)]
+  SPAN [Row(min(starts_at_utc)=datetime.datetime(2024, 10, 7, 20, 0), max(starts_at_utc)=datetime.datetime(2026, 9, 20, 12, 0))]
+  GRP {'k': 'flash', 'n': 72, 'h': 2.0, 'del': Decimal('290375908.82'), 'disc': Decimal('106590779.88'), 'lift': Decimal('344608482.87'), 'base': Decimal('13534540.58'), 'canret': Decimal('28705733.35'), 'unc': Decimal('85885169.35'), 'neg': 0, 'medpct': Decimal('1644.79')}
+  GRP {'k': 'BLACKFRI25', 'n': 1, 'h': 24.0, 'del': Decimal('14761084.95'), 'disc': Decimal('3990528.44'), 'lift': Decimal('6985790.87'), 'base': Decimal('10919988.33'), 'canret': Decimal('1200884.85'), 'unc': Decimal('3399452.55'), 'neg': 0, 'medpct': Decimal('63.97')}
+  GRP {'k': 'BLACKFRI24', 'n': 1, 'h': 24.0, 'del': Decimal('3280992.13'), 'disc': Decimal('3095397.88'), 'lift': Decimal('-4927506.42'), 'base': Decimal('9018108.02'), 'canret': Decimal('261920.13'), 'unc': Decimal('2443074.87'), 'neg': 1, 'medpct': Decimal('-54.64')}
+  TOT Row(count(1)=74, sum(promo_net_delivered_ghs)=Decimal('308417985.90'), sum(promo_discount_ghs)=Decimal('113676706.20'), sum(lift_net_delivered_ghs)=Decimal('346666767.32'), sum(promo_gross_ghs)=Decimal('507620505.76'))
+  CAT [('Appliances', 18, Decimal('3.47')), ('Fashion', 18, Decimal('3.43')), ('Groceries', 23, Decimal('2.75')), ('Phones and Accessories', 13, Decimal('2.50'))]
+  CORR Row(count(1)=1884, sum((discount_ghs - discount_ghs_original))=Decimal('347582.51'), count(DISTINCT order_id)=1188)
+  CORRBY [('FS2603A', 1884, Decimal('347582.51'))]
+  CL 1891 [('corrections', 'correction_no_matching_order_line', 'quarantined (Q15): not a discount, reported separately', 5), ('corrections', 'duplicate_correction_identical', 'not applied: identical copy of an applied row', 2)]
+  BF24 {'starts_at_utc': datetime.datetime(2024, 11, 29, 0, 0), 'ends_at_utc': datetime.datetime(2024, 11, 30, 0, 0), 'views': 208228, 'purchases': 13104, 'promo_orders': 6642, 'window_orders': 7264, 'window_net_ghs': Decimal('14824564.81'), 'window_net_delivered_ghs': Decimal('4090601.60'), 'promo_net_delivered_ghs': Decimal('3280992.13'), 'promo_net_cancelled_ghs': Decimal('157939.51'), 'promo_net_returned_ghs': Decimal('103980.62'), 'eligible_uncoded_net_ghs': Decimal('2443074.87'), 'baseline_dates': [datetime.date(2024, 11, 15), datetime.date(2024, 11, 22), datetime.date(2024, 12, 6), datetime.date(2024, 12, 13)], 'base_views': Decimal('108859.00'), 'base_purchases': Decimal('6891.25'), 'base_orders': Decimal('3907.75'), 'base_net_ghs': Decimal('10158773.04'), 'base_net_delivered_ghs': Decimal('9018108.02'), 'lift_views_pct': Decimal('91.28'), 'lift_purchases_pct': Decimal('90.15'), 'lift_orders_pct': Decimal('85.89'), 'lift_net_pct': Decimal('45.93')}
+  DAY 2024-11-22 2972 7297458.74 5744688.61 0 ['2024-12-02'] events 111256
+  DAY 2024-11-29 7264 14824564.81 4090601.60 11148 ['2024-12-02'] events 277967
+  DAY 2024-12-06 4957 14785763.01 14059506.02 0 ['2025-01-02'] events 179737
+  DAY 2024-11-15 2953 6139034.02 5533161.13 0 ['2024-12-02'] events 110543
+  DAY 2024-11-08 2959 6443474.99 5450740.28 0 ['2024-12-02'] events 110002
+  DAY 2024-12-13 4749 12412836.37 10735076.32 0 ['2025-01-02'] events 180003
+  DAY 2024-12-20 4989 9947043.18 9058861.06 0 ['2025-01-02'] events 182810
+  ST [('cancelled', 257, Decimal('196647.97')), ('delivered', 3484, Decimal('4090601.60')), ('pending', 9217, Decimal('10418622.38')), ('returned', 146, Decimal('118692.86'))]
+  Flash sales by discount depth (lift per GHS of discount): 10% 8.76 (11 sales) | 15% 5.03 (13) | 20% 4.11 (13) | 25% 2.60 (13) | 30% 1.84 (9) | 40% 1.68 (13)
+  Below 1.0: FS2601C 0.75, FS2603B 0.64, FS2503C 0.60, FS2510C 0.52, FS2603C 0.48, FS2501C 0.36 (BLACKFRI24 -1.59 is the pending-status effect above)
+
+==== Step M: full-history figures for data_findings.md (read-only, app kk-tr-check, event logs removed; 2026-12-16)
+  REC [('full', 'clickstream', 'raw = events + rejected', 'curated', None, 107493893, True), ('full', 'clickstream', 'raw = events + rejected', 'raw', None, 107923388, True), ('full', 'clickstream', 'raw = events + rejected', 'rejected', 'duplicate_event_identical', 429495, True), ('full', 'clickstream', 'raw = events + rejected', 'rejected', 'null_required_field', 0, True), ('full', 'clickstream', 'raw = events + rejected', 'rejected', 'price_unconvertible', 0, True), ('full', 'corrections', 'correction_list = applied + duplicate + unmatched', 'applied', None, 1884, True), ('full', 'corrections', 'correction_list = applied + duplicate + unmatched', 'curated', None, 1891, True), ('full', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'duplicate_correction_identical', 2, True), ('full', 'corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'correction_no_matching_order_line', 5, True), ('full', 'corrections', 'raw = correction_list', 'curated', None, 1891, True), ('full', 'corrections', 'raw = correction_list', 'flagged', 'duplicate_identical', 2, True), ('full', 'corrections', 'raw = correction_list', 'raw', None, 1891, True), ('full', 'orders', 'order_line_exports = order_lines + superseded', 'curated', None, 5089479, True), ('full', 'orders', 'order_line_exports = order_lines + superseded', 'history', None, 5310290, True), ('full', 'orders', 'order_line_exports = order_lines + superseded', 'superseded', None, 220811, True), ('full', 'orders', 'raw = order_line_exports + rejected', 'history', None, 5310290, True), ('full', 'orders', 'raw = order_line_exports + rejected', 'raw', None, 5310290, True), ('full', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'customer_id_unparseable', 0, True), ('full', 'orders', 'raw = order_line_exports + rejected', 'rejected', 'null_required_field', 0, True), ('full', 'products', 'raw = products + rejected', 'curated', None, 1200, True), ('full', 'products', 'raw = products + rejected', 'raw', None, 1200, True), ('full', 'products', 'raw = products + rejected', 'rejected', None, 0, True), ('full', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'attributed', None, 314524, True), ('full', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'coded', None, 325297, True), ('full', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'not_calendar_promotion', None, 10773, True), ('full', 'promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'outside_window_or_scope', None, 0, True), ('full', 'promotions', 'promotions = promotion_performance', 'curated', None, 74, True), ('full', 'promotions', 'promotions = promotion_performance', 'source', None, 74, True), ('full', 'promotions', 'raw = promotions + rejected', 'curated', None, 74, True), ('full', 'promotions', 'raw = promotions + rejected', 'raw', None, 74, True), ('full', 'promotions', 'raw = promotions + rejected', 'rejected', None, 0, True)]
+  RECM [('clickstream', 'raw = events + rejected', 'curated', None, 6785351, True), ('clickstream', 'raw = events + rejected', 'raw', None, 6785351, True), ('clickstream', 'raw = events + rejected', 'rejected', 'duplicate_event_identical', 0, True), ('clickstream', 'raw = events + rejected', 'rejected', 'null_required_field', 0, True), ('clickstream', 'raw = events + rejected', 'rejected', 'price_unconvertible', 0, True), ('corrections', 'correction_list = applied + duplicate + unmatched', 'applied', None, 1884, True), ('corrections', 'correction_list = applied + duplicate + unmatched', 'curated', None, 1891, True), ('corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'duplicate_correction_identical', 2, True), ('corrections', 'correction_list = applied + duplicate + unmatched', 'rejected', 'correction_no_matching_order_line', 5, True), ('corrections', 'raw = correction_list', 'curated', None, 1891, True), ('corrections', 'raw = correction_list', 'flagged', 'duplicate_identical', 2, True), ('corrections', 'raw = correction_list', 'raw', None, 1891, True), ('orders', 'order_line_exports = order_lines + superseded', 'curated', None, 321352, True), ('orders', 'order_line_exports = order_lines + superseded', 'history', None, 321352, True), ('orders', 'order_line_exports = order_lines + superseded', 'superseded', None, 0, True), ('orders', 'raw = order_line_exports + rejected', 'history', None, 321352, True), ('orders', 'raw = order_line_exports + rejected', 'raw', None, 321352, True), ('orders', 'raw = order_line_exports + rejected', 'rejected', 'customer_id_unparseable', 0, True), ('orders', 'raw = order_line_exports + rejected', 'rejected', 'null_required_field', 0, True), ('promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'attributed', None, 314524, True), ('promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'coded', None, 325297, True), ('promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'not_calendar_promotion', None, 10773, True), ('promotions', 'coded order lines = attributed + outside window or scope + not a calendar promotion', 'outside_window_or_scope', None, 0, True), ('promotions', 'promotions = promotion_performance', 'curated', None, 74, True), ('promotions', 'promotions = promotion_performance', 'source', None, 74, True)]
+  COUNTS [(107493893, 5310290, 5089479, 1891, 1200, 74, 25, 2894210)]
+  F01 [('new', 'pesewas', 67641369, Decimal('1.000000000000000'), Decimal('0.699869508481949'), Decimal('1.000000000000000')), ('legacy', 'GHS', 33128007, Decimal('1.000000000000000'), Decimal('0.599995232362722'), Decimal('1.000000000000000'))]
+  F01M [(Decimal('1.000000000000000'), Decimal('1.000000000000000'))]
+  F01B [('new', datetime.datetime(2025, 7, 13, 23, 16, 45), datetime.datetime(2026, 10, 1, 0, 25, 20), 72155649), ('legacy', datetime.datetime(2024, 9, 30, 23, 19, 26), datetime.datetime(2025, 7, 12, 0, 35, 57), 35338244)]
+  F02X [(datetime.date(2025, 12, 2), 220811), (datetime.date(2026, 1, 5), 220811)]
+  F02S [('delivered', 'delivered', 171811), ('pending', 'delivered', 28123), ('cancelled', 'cancelled', 11461), ('returned', 'returned', 6527), ('pending', 'cancelled', 1751), ('pending', 'returned', 1138)]
+  F02N [(Decimal('6634943758.11'), Decimal('6359239344.68'), 220811)]
+  F08 [(1274179, 724621, 1100, 632, Decimal('830633.79'))]
+  F08APP [('whatsapp', 290226, 511224), ('app', 1244873, 2187692), ('web', 1359111, 2390563)]
+  F08B [(True, 76), (False, 42)]
+  F08W [(314524, 278118, 314524)]
+  F12 [('delivered', 4104608, Decimal('5123983770.54')), ('pending', 554092, Decimal('698419786.24')), ('cancelled', 272342, Decimal('350866649.98')), ('returned', 158437, Decimal('185621555.41'))]
+  F12N [('cancelled', Decimal('13560318.83')), ('delivered', Decimal('253267589.47')), ('returned', Decimal('8876505.13'))]
+  F12A [(6, 4)]
+  F12M [(119342,)]
+  F04 [('legacy', 'page_view', 'view', 26462803), ('legacy', 'cart_add', 'add_to_cart', 3610649), ('legacy', 'search', 'search', 2210237), ('legacy', 'purchase', 'purchase', 1672489), ('legacy', 'wishlist', 'wishlist', 1382066), ('new', 'view', 'view', 54031848), ('new', 'add_to_cart', 'add_to_cart', 7371258), ('new', 'search', 'search', 4514280), ('new', 'purchase', 'purchase', 3416990), ('new', 'wishlist', 'wishlist', 2821273)]
+  F09 [('FS2603A', 'app', True, 1884, Decimal('1390310.15'))]
+  F09M [(307038, 314524)]
+  F09S [(True, 1693, Decimal('307125.81')), (False, 191, Decimal('40456.70'))]
+  F10 [('customer complaint refund', 'unmatched', 'first', 5, Decimal('1136.00'), datetime.date(2026, 9, 18), datetime.date(2026, 9, 18)), ('promo discount not recorded on app orders', 'applied', 'first', 1884, Decimal('347582.51'), datetime.date(2026, 9, 18), datetime.date(2026, 9, 18)), ('promo discount not recorded on app orders', 'duplicate_identical', 'duplicate_identical', 2, Decimal('230.00'), datetime.date(2026, 9, 18), datetime.date(2026, 9, 18))]
+  F10R [('KK-91950602', 'KK-97820888')]
+  F05 [(256905,)]
+  F05R [(0,)]
+  F03 [(True, 429495, 1, '2026-02', '2026-02')]
+  F03M [('2026-02', 429495)]
+  F03F [('clickstream/ingest_date=2026-02-16/part-00001-resend.parquet', 429495)]
+  F07 [('new', 9198), ('legacy', 30)]
+  LW_FREE [('FREEGIFT', 10773, Decimal('0.00'), 10773)]
+  LW_LAUNCH [(True, 403)]
+  LW_HERO [(True, 134826, 48), (False, 153874, 1197)]
+  LW_BF [('BLACKFRI24', 10792, 4), ('BLACKFRI25', 15032, 4)]
+  LW_DEC [(datetime.date(2024, 12, 2), 162997), (datetime.date(2025, 1, 2), 237261), (datetime.date(2025, 2, 2), 156542), (datetime.date(2025, 11, 2), 211854), (datetime.date(2025, 12, 2), 220811), (datetime.date(2026, 1, 2), 321352), (datetime.date(2026, 2, 2), 212315)]
+  LW_SEARCH [('search', 6724517)]
+  LW_LATE [(470, datetime.datetime(2026, 10, 1, 0, 0, 1), datetime.datetime(2026, 10, 1, 0, 25, 20))]
+  LW_EARLY [(113, 25)]
+  LW_JUL [(datetime.date(2025, 7, 11), 233231), (datetime.date(2025, 7, 12), 258), (datetime.date(2025, 7, 13), 87), (datetime.date(2025, 7, 14), 120246)]
+  LW_JULO [(datetime.date(2025, 7, 11), 10469), (datetime.date(2025, 7, 14), 5876)]
+  OPEN [('new', 31435, 32641734, 72155649), ('legacy', 17953, 35338244, 35338244)]
+  LINK [(5089479, 5089479, 2894210, 2894210)]
+  Q16 [(314524, Decimal('393943799.56'), Decimal('91727696.77'), 212991)]
+  DONE ok
+  MIS [(Decimal('-0.01'), 5602)]
+  MIS2 [(True, 1548, 0), (False, 4054, 0)]
+  MIS3 [('KK-1039622', 1, 1, Decimal('12.30'), Decimal('12.30'), Decimal('15.00'), Decimal('1.84')), ('KK-1038504', 1, 3, Decimal('9.70'), Decimal('29.10'), Decimal('15.00'), Decimal('4.36')), ('KK-1039722', 2, 1, Decimal('8.70'), Decimal('8.70'), Decimal('15.00'), Decimal('1.30'))]
+  Rounding: all 5,602 mismatches are -0.01 on exact half-cent products (e.g. 12.30 x 15% = 1.845 recorded 1.84): half-even rounding in the source.
+  Probe clean-up: drop_probe.py via launcher, run r20261216T072956Z-e94776, exit 0, 12 tables dropped; lake.kk metadata versions unchanged.

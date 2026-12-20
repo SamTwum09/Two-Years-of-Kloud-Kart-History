@@ -1,0 +1,441 @@
+Adaptive query execution off vs on (item 2) and the double-volume rebuild (item 3), 2026-12-16. Evidence for runtime_report.md
+(tuning step T5 in "Before / after", and "Scaling: today's volume against double"), ADR-005 and ADR-006. Both experiments were approved by the decision owner before they ran.
+Every run went through the launcher, into lake.probe only (lake.kk was not written). The pipeline code was the same in every run (hashes below);
+the only change, approved for item 3, added the scale2 dataset to jobs/kk/config.py after item 2 had finished (section 2).
+Output lines are copied from the run outputs; blank lines were removed and long content checksums were shortened to their first 16 characters.
+Some lines were cut at a fixed width when they were first printed; they end mid-text. The complete logs are /home/jovyan/lake/logs/<run_id>.log
+in the lake volume (not part of this submission).
+
+==== 1. Method
+  Item 2: three full-history rebuilds (--stage all --dataset history --namespace probe) alternating adaptive query execution OFF, ON, OFF. The setting
+  was passed per run as SPARK_SUBMIT_OPTS=-Dspark.sql.adaptive.enabled=false (empty for ON); no code or configuration change. Before each run
+  lake.probe was dropped, so every run wrote into empty tables. K4 (r20261216T104629Z-365e7e, task94_output.txt section 6) is a fourth point on the
+  same code with the default (ON), but it ran in lake.kk over populated tables.
+  Item 3: the generator, unchanged, at --scale 2 (its maximum; it refuses values above 2.0) for the same cohort into a new, empty folder
+  /home/jovyan/data/scale2/history; a checksum list of every file (evidence/raw_scale2_sha256.txt); one full rebuild of that dataset into lake.probe.
+  Checks after each rebuild (x_check.py, read-only, source in section 3): run log started/succeeded and every reconciliation equation balanced;
+  for item 2 also: stage results equal to K4's (timings, snapshot and run ids excluded) and every data table equal to lake.kk (run ids excluded):
+  whole-table comparison both ways, events by fingerprint (rows per day and the sum of a 64-bit hash of every row; this is fingerprint
+  equivalence, not a row-by-row proof); then the file layout. Item 3 data differs from lake.kk, so it has no table comparison; its proof is the
+  pipeline's own checks: raw files against the checksum list, reconciliation, and the read-back of the written events snapshot.
+  Event-log figures (section 6) were read from the Spark event logs with plain Python (no Spark session): per pipeline stage, task metrics summed.
+  Load average at the start of each run is shown; other load on the Windows host was not measured.
+
+==== 2. Code state
+---- Hash prefixes of the pipeline files, recorded by the drivers before and after the runs
+  item 2 (before OFF-1; checked again before the continuation and after OFF-2: unchanged)
+  ace71e7725a9  pipeline.py
+  61cd896a88fc  launch.py
+  b42632656536  kk/config.py
+  cd671b9efc7d  kk/schemas.py
+  f4a96ea79e8a  kk/spark.py
+  b03f5f106342  /usr/local/spark/conf/spark-defaults.conf
+  item 3 (before and after the 2x rebuild: unchanged). Only kk/config.py differs from item 2, by the change below.
+  ace71e7725a9  pipeline.py
+  61cd896a88fc  launch.py
+  440c220be649  kk/config.py
+  cd671b9efc7d  kk/schemas.py
+  f4a96ea79e8a  kk/spark.py
+  b03f5f106342  /usr/local/spark/conf/spark-defaults.conf
+---- The change to jobs/kk/config.py for item 3 (diff against the version before it)
+  23c23,25
+  < DATASETS = ("dev", "history")                                          # generator --out folders
+  ---
+  > DATASETS = ("dev", "history", "scale2")                                # generator --out folders
+  > DATASET_DIRS = {"dev": "dev", "history": "history",
+  >                 "scale2": "scale2/history"}   # scale2: --scale 2 copy of the history, for the volume test only (2026-12-16)
+  104c106,107
+  <              "history": EVIDENCE_DIR / "raw_history_sha256.txt"}   # Task 9.1: full history, cohort_1, generated 2026-12-15
+  ---
+  >              "history": EVIDENCE_DIR / "raw_history_sha256.txt",   # Task 9.1: full history, cohort_1, generated 2026-12-15
+  >              "scale2": EVIDENCE_DIR / "raw_scale2_sha256.txt"}     # volume test: cohort_1 at --scale 2, generated 2026-12-16
+  111c114
+  <     return DATA_ROOT / dataset
+  ---
+  >     return DATA_ROOT / DATASET_DIRS[dataset]
+
+==== 3. Scripts as executed (temporary; not part of jobs/)
+---- x_check.py (read-only check). The first version failed at its last step, the layout count, because promotion_performance is
+     unpartitioned and its files table has no partition column (section 4). With the decision owner's approval that line was changed to the
+     "part = ..." form below and the check was re-run on OFF-1; nothing else in the script changed.
+  | """Item 2/3 (temporary, read-only). usage: x_check.py RUN DATASET [REF_RUN]
+  |  lake.probe after a full rebuild: run log + reconciliation; with REF_RUN: stage results equal to it and every data
+  |  table equal to lake.kk (events by fingerprint: rows and 64-bit row-hash sum per day); events file layout; Spark settings in effect."""
+  | import sys, json, re
+  | from pyspark.sql import SparkSession, functions as F
+  | s = SparkSession.builder.appName("kk-tr-check").getOrCreate(); q = lambda x: s.sql(x).collect(); bad = 0
+  | run, ds = sys.argv[1:3]; ref = sys.argv[3] if len(sys.argv) > 3 else None
+  | def res(ok, msg):
+  |     global bad; bad += not ok; print(f"{'PASS' if ok else 'FAIL'} {msg}", flush=True)
+  | ev = [(r.event, r.mode, r.dataset) for r in q(f"SELECT event, mode, dataset FROM lake.probe.pipeline_runs WHERE run_id = '{run}' ORDER BY event_at")]
+  | e = q(f"SELECT count(*) n, count(DISTINCT equation) d, bool_and(balanced) b FROM lake.probe.reconciliation_log WHERE run_id = '{run}'")[0]
+  | res([x[0] for x in ev] == ["started", "succeeded"] and all(x[1] == "full" and x[2] == ds for x in ev) and e.b, f"run log {ev}; reconciliation {e.d} equations ({e.n} rows), all balanced {e.b}")
+  | def strip(x):
+  |     if isinstance(x, dict):
+  |         return {k: strip(v) for k, v in x.items() if k not in ("seconds", "tag") and "snapshot" not in k and "run_id" not in k}
+  |     return x
+  | def results(r):
+  |     out = {}
+  |     for line in open(f"/home/jovyan/lake/logs/{r}.log", errors="replace"):
+  |         m = re.search(r"\[pipeline\] STAGE RESULT ([a-z_]+): (\{.*\})", line)
+  |         if m: out[m.group(1)] = strip(json.loads(m.group(2)))
+  |     return out
+  | ra = results(run)
+  | print("INFO stage results:", json.dumps(ra, sort_keys=True)[:1500])
+  | if ref:
+  |     rb = results(ref)
+  |     for st in sorted(set(ra) | set(rb)):
+  |         d = {k: (rb.get(st, {}).get(k), ra.get(st, {}).get(k)) for k in set(ra.get(st, {})) | set(rb.get(st, {})) if ra.get(st, {}).get(k) != rb.get(st, {}).get(k)}
+  |         res(not d, f"stage result {st}: equal to reference run {ref}" + ("" if not d else f"; diff {d}"))
+  |     norun = lambda df: df.drop(*[c for c in df.columns if c in ("_run_id", "run_id")])
+  |     for t in ("products","promotions","correction_list","order_line_exports","order_lines","rejected_rows","events","promotion_performance"):
+  |         p, k = norun(s.table(f"lake.probe.{t}")), norun(s.table(f"lake.kk.{t}"))
+  |         if t == "events":
+  |             fp = lambda df: {(r[0], r[1], str(r[2])) for r in df.groupBy(F.to_date("event_ts").alias("d")).agg(F.count("*"), F.sum(F.xxhash64(*sorted(df.columns)).cast("decimal(38,0)"))).collect()}
+  |             a, b = fp(p), fp(k); diff = a ^ b
+  |             res(not diff, f"events: fingerprint ({len(a)} days, {sum(x[1] for x in a):,} rows) equal to lake.kk: {not diff}" + ("" if not diff else f"; {len(diff)} differing day entries"))
+  |             continue
+  |         d1, d2 = p.exceptAll(k).count(), k.exceptAll(p).count()
+  |         res(d1 == d2 == 0, f"{t}: whole table {p.count():,} rows, diff {d1}+{d2} vs lake.kk (run ids excluded)")
+  | for t in ("events", "order_lines", "rejected_rows", "promotion_performance"):
+  |     part = "count(DISTINCT partition)" if "partition" in s.table(f"lake.probe.{t}.files").columns else "1"   # unpartitioned: no partition column
+  |     r = q(f"SELECT count(*) n, sum(file_size_in_bytes) b, {part} p FROM lake.probe.{t}.files")[0]
+  |     print(f"LAYOUT {t}: {r.n} files, {r.b/1e6:,.1f} MB, {r.p} partitions", flush=True)
+  | print("RESULT", "PASS" if not bad else f"FAIL {bad}"); s.stop(); sys.exit(1 if bad else 0)
+---- a2.sh (item 2 driver: OFF-1, then stopped by the check error)
+  | # Item 2 (approved 2026-12-16): adaptive query execution OFF vs ON (default); full history, lake.probe only; OFF, ON, OFF. Stop on any failure.
+  | set -u; K=/tmp/kk_95; J=/home/jovyan/work/jobs; cd $J; export PYTHONDONTWRITEBYTECODE=1; REF=r20261216T104629Z-365e7e
+  | OFF="-Dspark.sql.adaptive.enabled=false"
+  | ck() { cd /home/jovyan/lake/spark-events; for d in $(ls -1t | head -4); do zstd -dc $d/events_1_* 2>/dev/null | head -c 300000 | grep -q '"spark.app.name":"kk-tr-check"' && rm -rf $d; done; cd $J; }
+  | dropp() { [ -d /home/jovyan/lake/warehouse/probe ] && { SPARK_SUBMIT_OPTS= python launch.py $K/drop_probe.py > $K/a2_drop.txt 2>&1; echo "   drop probe exit $? $(grep -c DROPPED $K/a2_drop.txt) tables"; }; true; }
+  | sha() { sha256sum pipeline.py launch.py kk/config.py kk/schemas.py kk/spark.py /usr/local/spark/conf/spark-defaults.conf 2>/dev/null | cut -c1-12,65-; }
+  | echo "== code hashes before"; sha | tee $K/a2_hash_before.txt
+  | dropp
+  | for spec in "OFF-1:$OFF" "ON-1:" "OFF-2:$OFF"; do
+  |   L=${spec%%:*}; O=${spec#*:}
+  |   echo; echo "RUN $L opts='$O' start $(date -u +%T) loadavg $(cut -d' ' -f1-3 /proc/loadavg)"
+  |   t0=$(date +%s); SPARK_SUBMIT_OPTS="$O" python launch.py pipeline.py --stage all --dataset history --namespace probe > $K/a2_$L.txt 2>&1; rc=$?; t1=$(date +%s)
+  |   rid=$(grep -o "LOCK ACQUIRED run=[^ ]*" $K/a2_$L.txt | cut -d= -f2)
+  |   echo "HISTORY $L: run=$rid exit=$rc wall=$(( t1-t0 ))s start $(date -u -d @$t0 +%T) end $(date -u -d @$t1 +%T)"
+  |   grep -o "STAGE RESULT [a-z_]*: .*\"seconds\": [0-9.]*" $K/a2_$L.txt | sed -E 's/STAGE RESULT ([a-z_]+): .*"seconds": ([0-9.]+)/   stage \1 \2 s/'
+  |   grep -v " INFO " $K/a2_$L.txt | grep -E "\[pipeline\] (STOP|events: read-back)|OutOfMemoryError|Traceback" | sort -u | cut -c1-300 | sed "s/^/   /"
+  |   echo "   cache warnings: $(grep -c 'Not enough space to cache' $K/a2_$L.txt); sort spill messages: $(grep -c 'spilling sort data' $K/a2_$L.txt)"
+  |   [ $rc = 0 ] || { echo "STOPPED run $L (exit $rc)"; echo A2_DONE; exit 1; }
+  |   SPARK_SUBMIT_OPTS= spark-submit $K/x_check.py $rid history $REF > $K/a2_check_$L.txt 2>&1; v=$?
+  |   grep -E "^(PASS|FAIL|LAYOUT|RESULT)|Traceback" $K/a2_check_$L.txt | cut -c1-330 | sed "s/^/   /"; ck
+  |   [ $v = 0 ] || { echo "STOPPED verification $L"; echo A2_DONE; exit 1; }
+  |   dropp
+  | done
+  | echo; echo "== code hashes after"; sha > $K/a2_hash_after.txt; cmp -s $K/a2_hash_before.txt $K/a2_hash_after.txt && echo "   unchanged" || echo "   CHANGED"
+  | echo A2_DONE
+---- a2b.sh (item 2 continuation: re-check OFF-1, then ON-1, OFF-2)
+  | # Item 2 continuation (approved 2026-12-16, after the x_check layout fix): re-check OFF-1, then ON-1, OFF-2.
+  | # Item 2 (approved 2026-12-16): adaptive query execution OFF vs ON (default); full history, lake.probe only; OFF, ON, OFF. Stop on any failure.
+  | set -u; K=/tmp/kk_95; J=/home/jovyan/work/jobs; cd $J; export PYTHONDONTWRITEBYTECODE=1; REF=r20261216T104629Z-365e7e
+  | OFF="-Dspark.sql.adaptive.enabled=false"
+  | ck() { cd /home/jovyan/lake/spark-events; for d in $(ls -1t | head -4); do zstd -dc $d/events_1_* 2>/dev/null | head -c 300000 | grep -q '"spark.app.name":"kk-tr-check"' && rm -rf $d; done; cd $J; }
+  | dropp() { [ -d /home/jovyan/lake/warehouse/probe ] && { SPARK_SUBMIT_OPTS= python launch.py $K/drop_probe.py > $K/a2_drop.txt 2>&1; echo "   drop probe exit $? $(grep -c DROPPED $K/a2_drop.txt) tables"; }; true; }
+  | sha() { sha256sum pipeline.py launch.py kk/config.py kk/schemas.py kk/spark.py /usr/local/spark/conf/spark-defaults.conf 2>/dev/null | cut -c1-12,65-; }
+  | echo "== code hashes now (compared with before OFF-1)"; sha > $K/a2_hash_mid.txt; cmp -s $K/a2_hash_before.txt $K/a2_hash_mid.txt && echo "   unchanged" || { echo "   CHANGED"; echo A2_DONE; exit 1; }
+  | echo; echo "RECHECK OFF-1 run=r20261216T120352Z-d230bc start $(date -u +%T)"
+  | SPARK_SUBMIT_OPTS= spark-submit $K/x_check.py r20261216T120352Z-d230bc history $REF > $K/a2_check_OFF-1b.txt 2>&1; v=$?
+  | grep -E "^(PASS|FAIL|LAYOUT|RESULT)|Traceback" $K/a2_check_OFF-1b.txt | cut -c1-330 | sed "s/^/   /"; ck
+  | [ $v = 0 ] || { echo "STOPPED verification OFF-1"; echo A2_DONE; exit 1; }
+  | dropp
+  | for spec in "ON-1:" "OFF-2:$OFF"; do
+  |   L=${spec%%:*}; O=${spec#*:}
+  |   echo; echo "RUN $L opts='$O' start $(date -u +%T) loadavg $(cut -d' ' -f1-3 /proc/loadavg)"
+  |   t0=$(date +%s); SPARK_SUBMIT_OPTS="$O" python launch.py pipeline.py --stage all --dataset history --namespace probe > $K/a2_$L.txt 2>&1; rc=$?; t1=$(date +%s)
+  |   rid=$(grep -o "LOCK ACQUIRED run=[^ ]*" $K/a2_$L.txt | cut -d= -f2)
+  |   echo "HISTORY $L: run=$rid exit=$rc wall=$(( t1-t0 ))s start $(date -u -d @$t0 +%T) end $(date -u -d @$t1 +%T)"
+  |   grep -o "STAGE RESULT [a-z_]*: .*\"seconds\": [0-9.]*" $K/a2_$L.txt | sed -E 's/STAGE RESULT ([a-z_]+): .*"seconds": ([0-9.]+)/   stage \1 \2 s/'
+  |   grep -v " INFO " $K/a2_$L.txt | grep -E "\[pipeline\] (STOP|events: read-back)|OutOfMemoryError|Traceback" | sort -u | cut -c1-300 | sed "s/^/   /"
+  |   echo "   cache warnings: $(grep -c 'Not enough space to cache' $K/a2_$L.txt); sort spill messages: $(grep -c 'spilling sort data' $K/a2_$L.txt)"
+  |   [ $rc = 0 ] || { echo "STOPPED run $L (exit $rc)"; echo A2_DONE; exit 1; }
+  |   SPARK_SUBMIT_OPTS= spark-submit $K/x_check.py $rid history $REF > $K/a2_check_$L.txt 2>&1; v=$?
+  |   grep -E "^(PASS|FAIL|LAYOUT|RESULT)|Traceback" $K/a2_check_$L.txt | cut -c1-330 | sed "s/^/   /"; ck
+  |   [ $v = 0 ] || { echo "STOPPED verification $L"; echo A2_DONE; exit 1; }
+  |   dropp
+  | done
+  | echo; echo "== code hashes after"; sha > $K/a2_hash_after.txt; cmp -s $K/a2_hash_before.txt $K/a2_hash_after.txt && echo "   unchanged" || echo "   CHANGED"
+  | echo A2_DONE
+---- s2.sh (item 3 driver)
+  | # Item 3 (approved 2026-12-16): one full rebuild of the --scale 2 history (dataset scale2) into lake.probe. Stop on any failure.
+  | set -u; K=/tmp/kk_95; J=/home/jovyan/work/jobs; cd $J; export PYTHONDONTWRITEBYTECODE=1 SPARK_SUBMIT_OPTS=
+  | ck() { cd /home/jovyan/lake/spark-events; for d in $(ls -1t | head -4); do zstd -dc $d/events_1_* 2>/dev/null | head -c 300000 | grep -q '"spark.app.name":"kk-tr-check"' && rm -rf $d; done; cd $J; }
+  | sha() { sha256sum pipeline.py launch.py kk/config.py kk/schemas.py kk/spark.py /usr/local/spark/conf/spark-defaults.conf | cut -c1-12,65-; }
+  | echo "== code hashes"; sha | tee $K/s2_hash_before.txt
+  | [ -d /home/jovyan/lake/warehouse/probe ] && { python launch.py $K/drop_probe.py > $K/s2_drop.txt 2>&1; echo "   drop probe exit $?"; }
+  | echo; echo "RUN S2 start $(date -u +%T) loadavg $(cut -d' ' -f1-3 /proc/loadavg)"
+  | t0=$(date +%s); python launch.py pipeline.py --stage all --dataset scale2 --namespace probe > $K/s2_run.txt 2>&1; rc=$?; t1=$(date +%s)
+  | rid=$(grep -o "LOCK ACQUIRED run=[^ ]*" $K/s2_run.txt | cut -d= -f2)
+  | echo "SCALE2: run=$rid exit=$rc wall=$(( t1-t0 ))s start $(date -u -d @$t0 +%T) end $(date -u -d @$t1 +%T)"
+  | grep -o "STAGE RESULT [a-z_]*: .*\"seconds\": [0-9.]*" $K/s2_run.txt | sed -E 's/STAGE RESULT ([a-z_]+): .*"seconds": ([0-9.]+)/   stage \1 \2 s/'
+  | grep -v " INFO " $K/s2_run.txt | grep -E "\[pipeline\] (STOP|events: read-back)|OutOfMemoryError|Traceback|RESULT|Exception" | sort -u | cut -c1-300 | sed "s/^/   /"
+  | echo "   cache warnings: $(grep -c 'Not enough space to cache' $K/s2_run.txt); sort spill messages: $(grep -c 'spilling sort data' $K/s2_run.txt)"
+  | [ $rc = 0 ] || { echo "STOPPED run S2 (exit $rc)"; echo S2_DONE; exit 1; }
+  | spark-submit $K/x_check.py $rid scale2 > $K/s2_check.txt 2>&1; v=$?
+  | grep -E "^(PASS|FAIL|LAYOUT|RESULT|INFO)|Traceback" $K/s2_check.txt | cut -c1-600 | sed "s/^/   /"; ck
+  | echo "== code hashes after"; sha > $K/s2_hash_after.txt; cmp -s $K/s2_hash_before.txt $K/s2_hash_after.txt && echo "   unchanged" || echo "   CHANGED"
+  | echo "S2 run=$rid check=$v"; echo S2_DONE
+---- drop_probe.py (drops the test namespace lake.probe; through the launcher)
+  | """Task 8.1 V9 (temporary): drop every table of lake.probe (test objects only) and the namespace. Through the launcher."""
+  | import sys; sys.path.insert(0, "/home/jovyan/work/jobs")
+  | from kk.spark import get_spark
+  | s = get_spark("kk-t81-drop", write=True)
+  | for r in s.sql("SHOW TABLES IN lake.probe").collect():
+  |     s.sql(f"DROP TABLE lake.probe.{r.tableName} PURGE"); print("DROPPED", r.tableName)
+  | s.sql("DROP NAMESPACE lake.probe"); print("NAMESPACES", [r[0] for r in s.sql("SHOW NAMESPACES IN lake").collect()])
+  | s.stop()
+
+==== 4. Item 2 output
+---- a2.sh
+  == code hashes before
+  ace71e7725a9  pipeline.py
+  61cd896a88fc  launch.py
+  b42632656536  kk/config.py
+  cd671b9efc7d  kk/schemas.py
+  f4a96ea79e8a  kk/spark.py
+  b03f5f106342  /usr/local/spark/conf/spark-defaults.conf
+     drop probe exit 0 10 tables
+
+  RUN OFF-1 opts='-Dspark.sql.adaptive.enabled=false' start 12:03:52 loadavg 0.39 0.29 0.54
+  HISTORY OFF-1: run=r20261216T120352Z-d230bc exit=0 wall=1739s start 12:03:52 end 12:32:51
+     stage reference 19.4 s
+     stage orders 373.1 s
+     stage events 1056.8 s
+     stage promotion_performance 155.9 s
+     [pipeline] events: read-back of snapshot 7290366845737366651 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 51
+     PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+     PASS stage result events: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result orders: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result promotion_performance: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result reference: equal to reference run r20261216T104629Z-365e7e
+     PASS products: whole table 1,200 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS promotions: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS events: fingerprint (732 days, 107,493,893 rows) equal to lake.kk: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     LAYOUT events: 732 files, 1,787.4 MB, 732 partitions
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 partitions
+     LAYOUT rejected_rows: 2 files, 16.7 MB, 2 partitions
+     Traceback (most recent call last):
+  STOPPED verification OFF-1
+  A2_DONE
+  The Traceback above is the x_check.py error described in section 3:
+  AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column ... with name `partition` cannot be resolved (lake.probe.promotion_performance.files)
+---- a2b.sh
+  == code hashes now (compared with before OFF-1)
+     unchanged
+
+  RECHECK OFF-1 run=r20261216T120352Z-d230bc start 13:06:59
+     PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+     PASS stage result events: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result orders: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result promotion_performance: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result reference: equal to reference run r20261216T104629Z-365e7e
+     PASS products: whole table 1,200 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS promotions: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS events: fingerprint (732 days, 107,493,893 rows) equal to lake.kk: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     LAYOUT events: 732 files, 1,787.4 MB, 732 partitions
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 partitions
+     LAYOUT rejected_rows: 2 files, 16.7 MB, 2 partitions
+     LAYOUT promotion_performance: 63 files, 1.3 MB, 1 partitions
+     RESULT PASS
+     drop probe exit 0 10 tables
+
+  RUN ON-1 opts='' start 13:14:33 loadavg 3.08 3.03 1.95
+  HISTORY ON-1: run=r20261216T131433Z-8887b5 exit=0 wall=2155s start 13:14:33 end 13:50:28
+     stage reference 11.2 s
+     stage orders 485.2 s
+     stage events 1285.7 s
+     stage promotion_performance 198.0 s
+     [pipeline] events: read-back of snapshot 5717312186946684901 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 109
+     PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+     PASS stage result events: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result orders: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result promotion_performance: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result reference: equal to reference run r20261216T104629Z-365e7e
+     PASS products: whole table 1,200 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS promotions: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS events: fingerprint (732 days, 107,493,893 rows) equal to lake.kk: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     LAYOUT events: 732 files, 1,787.4 MB, 732 partitions
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 partitions
+     LAYOUT rejected_rows: 2 files, 16.7 MB, 2 partitions
+     LAYOUT promotion_performance: 60 files, 1.2 MB, 1 partitions
+     RESULT PASS
+     drop probe exit 0 10 tables
+
+  RUN OFF-2 opts='-Dspark.sql.adaptive.enabled=false' start 13:56:57 loadavg 3.57 3.79 3.85
+  HISTORY OFF-2: run=r20261216T135657Z-9051bb exit=0 wall=2063s start 13:56:57 end 14:31:20
+     stage reference 17.0 s
+     stage orders 421.7 s
+     stage events 1296.2 s
+     stage promotion_performance 159.4 s
+     [pipeline] events: read-back of snapshot 4628809101593691747 matches the expected counts: 107493893 rows (snapshot count 107493893), 6724517 without category, 6724517 without product_id
+     cache warnings: 0; sort spill messages: 51
+     PASS run log [('started', 'full', 'history'), ('succeeded', 'full', 'history')]; reconciliation 9 equations (31 rows), all balanced True
+     PASS stage result events: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result orders: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result promotion_performance: equal to reference run r20261216T104629Z-365e7e
+     PASS stage result reference: equal to reference run r20261216T104629Z-365e7e
+     PASS products: whole table 1,200 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS promotions: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS correction_list: whole table 1,891 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_line_exports: whole table 5,310,290 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS order_lines: whole table 5,089,479 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS rejected_rows: whole table 429,502 rows, diff 0+0 vs lake.kk (run ids excluded)
+     PASS events: fingerprint (732 days, 107,493,893 rows) equal to lake.kk: True
+     PASS promotion_performance: whole table 74 rows, diff 0+0 vs lake.kk (run ids excluded)
+     LAYOUT events: 732 files, 1,787.4 MB, 732 partitions
+     LAYOUT order_lines: 24 files, 137.9 MB, 24 partitions
+     LAYOUT rejected_rows: 2 files, 16.7 MB, 2 partitions
+     LAYOUT promotion_performance: 63 files, 1.3 MB, 1 partitions
+     RESULT PASS
+     drop probe exit 0 10 tables
+
+  == code hashes after
+     unchanged
+  A2_DONE
+
+==== 5. Spark settings in effect (SparkListenerEnvironmentUpdate of each run's event log; "(default)" = not set, Spark's default applies)
+  PROPS OFF-1 r20261216T120352Z-d230bc (local-1797422748561): spark.sql.adaptive.enabled=false, spark.sql.shuffle.partitions=(default), spark.master=local[*], spark.driver.memory=4g
+  PROPS ON-1 r20261216T131433Z-8887b5 (local-1797427030832): spark.sql.adaptive.enabled=(default), spark.sql.shuffle.partitions=(default), spark.master=local[*], spark.driver.memory=4g
+  PROPS OFF-2 r20261216T135657Z-9051bb (local-1797429566852): spark.sql.adaptive.enabled=false, spark.sql.shuffle.partitions=(default), spark.master=local[*], spark.driver.memory=4g
+  PROPS K4 r20261216T104629Z-365e7e (local-1797418121598): spark.sql.adaptive.enabled=(default), spark.sql.shuffle.partitions=(default), spark.master=local[*], spark.driver.memory=4g
+  PROPS S2 r20261216T144648Z-4d76e2 (local-1797432653106): spark.sql.adaptive.enabled=(default), spark.sql.shuffle.partitions=(default), spark.master=local[*], spark.driver.memory=4g
+
+==== 6. Event-log figures per pipeline stage
+---- Item 2 runs and K4 (same code)
+  ######## r20261216T120352Z-d230bc app=local-1797422748561
+  AGG reference: jobs 27, job-wall 17 s, tasks 646, run 33 s, cpu 12 s, gc 3 s, max task 2.9 s, input 0.00 GB / 4,351 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,339 rec
+  AGG orders: jobs 61, job-wall 362 s, tasks 8593, run 1295 s, cpu 1020 s, gc 53 s, max task 21.0 s, input 2.64 GB / 130,578,822 rec, shuffle w 4.59 GB r 4.59 GB, spill mem 0.00 GB disk 0.00 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 25, job-wall 1048 s, tasks 15036, run 3902 s, cpu 3030 s, gc 123 s, max task 54.9 s, input 0.64 GB / 971,315,299 rec, shuffle w 10.83 GB r 10.83 GB, spill mem 8.60 GB disk 0.58 GB, output 1.68 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 28, job-wall 148 s, tasks 3337, run 517 s, cpu 314 s, gc 25 s, max task 3.9 s, input 0.01 GB / 158,390,061 rec, shuffle w 1.81 GB r 3.36 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 0 s, tasks 10, run 1 s, cpu 0 s, gc 0 s, max task 0.2 s, input 0.00 GB / 4 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  ######## r20261216T131433Z-8887b5 app=local-1797427030832
+  AGG reference: jobs 46, job-wall 8 s, tasks 51, run 14 s, cpu 5 s, gc 0 s, max task 2.6 s, input 0.00 GB / 4,353 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,340 rec
+  AGG orders: jobs 132, job-wall 479 s, tasks 4706, run 1689 s, cpu 1356 s, gc 58 s, max task 25.4 s, input 3.51 GB / 130,580,652 rec, shuffle w 4.58 GB r 4.58 GB, spill mem 0.62 GB disk 0.05 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 46, job-wall 1310 s, tasks 15574, run 4749 s, cpu 3662 s, gc 156 s, max task 73.9 s, input 0.84 GB / 971,316,299 rec, shuffle w 10.83 GB r 10.83 GB, spill mem 8.91 GB disk 0.60 GB, output 1.68 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 62, job-wall 943 s, tasks 1414, run 746 s, cpu 449 s, gc 20 s, max task 14.7 s, input 0.01 GB / 158,390,038 rec, shuffle w 1.81 GB r 3.35 GB, spill mem 7.00 GB disk 1.73 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 0 s, tasks 10, run 1 s, cpu 0 s, gc 0 s, max task 0.3 s, input 0.00 GB / 4 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  ######## r20261216T135657Z-9051bb app=local-1797429566852
+  AGG reference: jobs 27, job-wall 15 s, tasks 646, run 25 s, cpu 10 s, gc 1 s, max task 2.8 s, input 0.00 GB / 4,351 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,341 rec
+  AGG orders: jobs 61, job-wall 409 s, tasks 8593, run 1463 s, cpu 1169 s, gc 51 s, max task 25.0 s, input 2.64 GB / 130,578,822 rec, shuffle w 4.59 GB r 4.59 GB, spill mem 0.00 GB disk 0.00 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 25, job-wall 1285 s, tasks 15036, run 4814 s, cpu 3744 s, gc 153 s, max task 67.8 s, input 0.64 GB / 971,315,299 rec, shuffle w 10.83 GB r 10.83 GB, spill mem 8.60 GB disk 0.58 GB, output 1.68 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 28, job-wall 153 s, tasks 3337, run 542 s, cpu 333 s, gc 25 s, max task 4.4 s, input 0.01 GB / 158,390,061 rec, shuffle w 1.81 GB r 3.36 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 0 s, tasks 10, run 1 s, cpu 0 s, gc 0 s, max task 0.2 s, input 0.00 GB / 4 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  ######## r20261216T104629Z-365e7e app=local-1797418121598
+  AGG reference: jobs 44, job-wall 7 s, tasks 47, run 9 s, cpu 4 s, gc 0 s, max task 1.6 s, input 0.00 GB / 4,503 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,275 rec
+  AGG orders: jobs 132, job-wall 412 s, tasks 4706, run 1436 s, cpu 1144 s, gc 53 s, max task 24.7 s, input 3.51 GB / 130,580,943 rec, shuffle w 4.58 GB r 4.58 GB, spill mem 0.62 GB disk 0.05 GB, output 0.24 GB / 10,635,520 rec
+  AGG events: jobs 46, job-wall 1214 s, tasks 15574, run 4390 s, cpu 3375 s, gc 159 s, max task 71.7 s, input 0.84 GB / 971,316,408 rec, shuffle w 10.83 GB r 10.83 GB, spill mem 7.88 GB disk 0.54 GB, output 1.68 GB / 107,923,388 rec
+  AGG promotion_performance: jobs 62, job-wall 755 s, tasks 1414, run 648 s, cpu 413 s, gc 21 s, max task 9.2 s, input 0.01 GB / 158,390,109 rec, shuffle w 1.81 GB r 3.35 GB, spill mem 7.57 GB disk 1.82 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 0 s, tasks 10, run 1 s, cpu 0 s, gc 0 s, max task 0.2 s, input 0.00 GB / 83 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+---- Item 3 (2x)
+  ######## r20261216T144648Z-4d76e2 app=local-1797432653106
+  AGG reference: jobs 46, job-wall 8 s, tasks 51, run 15 s, cpu 5 s, gc 0 s, max task 2.9 s, input 0.00 GB / 4,353 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 1,342 rec
+  AGG orders: jobs 132, job-wall 751 s, tasks 4939, run 2769 s, cpu 2236 s, gc 87 s, max task 40.0 s, input 7.01 GB / 261,184,968 rec, shuffle w 9.13 GB r 9.13 GB, spill mem 3.89 GB disk 0.42 GB, output 0.47 GB / 21,274,446 rec
+  AGG events: jobs 47, job-wall 2590 s, tasks 15882, run 9783 s, cpu 6672 s, gc 311 s, max task 94.4 s, input 1.50 GB / 1,944,024,283 rec, shuffle w 21.84 GB r 21.84 GB, spill mem 19.95 GB disk 1.20 GB, output 3.30 GB / 216,001,964 rec
+  AGG promotion_performance: jobs 62, job-wall 2755 s, tasks 1669, run 2371 s, cpu 1391 s, gc 101 s, max task 19.6 s, input 0.01 GB / 316,947,297 rec, shuffle w 3.61 GB r 6.71 GB, spill mem 14.88 GB disk 3.66 GB, output 0.00 GB / 74 rec
+  AGG after: jobs 4, job-wall 1 s, tasks 10, run 3 s, cpu 0 s, gc 0 s, max task 0.8 s, input 0.00 GB / 4 rec, shuffle w 0.00 GB r 0.00 GB, spill mem 0.00 GB disk 0.00 GB, output 0.00 GB / 32 rec
+  TOPEV job 214: 921.8 s ?
+  TOPEV job 215: 783.7 s ?
+  TOPEV job 190: 272.5 s ?
+  TOPEV job 195: 127.4 s ?
+  TOPEV job 200: 110.5 s collect at /home/jovyan/work/jobs/pipeline.py:314
+  TOPEV job 205: 89.1 s ?
+  TOPEV job 192: 49.7 s ?
+  TOPEV job 191: 49.7 s ?
+                 total        used        free      shared  buff/cache   available
+  Mem:              15           1          11           0           3          14
+  3.9G	/home/jovyan/lake/warehouse/probe
+  (TOPEV = the 8 slowest jobs of the events stage, "?" where the log names no call site; free -g (GB) and du were read after the run.)
+
+==== 7. Item 3 output
+---- Generation
+  GEN start 14:38:20 loadavg 1.83 3.60 4.01
+  GEN exit=0 wall=461s end 14:46:01
+    2026-08-01  events so far  193,616,480  files  9,212     416s
+    2026-09-01  events so far  204,599,589  files  9,244     439s
+    2026-09-30  events so far  215,138,822  files  9,274     459s
+  done in 460s: 9,279 Parquet files, 4.13 GB under /home/jovyan/data/scale2/history
+  3.9G	/home/jovyan/data/scale2/history
+  files 9281
+  MANIFEST lines 9281 end 14:46:13
+  The generator's first line: Kloud Kart history export v2026.09  cohort='cohort_1'  scale=2.0
+  raw_scale2_sha256.txt: 9,281 lines, every line "<sha256>  ./<path>".
+---- s2.sh
+  == code hashes
+  ace71e7725a9  pipeline.py
+  61cd896a88fc  launch.py
+  440c220be649  kk/config.py
+  cd671b9efc7d  kk/schemas.py
+  f4a96ea79e8a  kk/spark.py
+  b03f5f106342  /usr/local/spark/conf/spark-defaults.conf
+
+  RUN S2 start 14:46:48 loadavg 1.08 1.63 2.81
+  SCALE2: run=r20261216T144648Z-4d76e2 exit=0 wall=4197s start 14:46:48 end 15:56:45
+     stage reference 11.0 s
+     stage orders 752.7 s
+     stage events 2549.1 s
+     stage promotion_performance 616.4 s
+     [pipeline] PIPELINE RESULT {"stage": "all", "month": null, "run_id": "r20261216T144648Z-4d76e2", "namespace": "probe", "rules": {"cohort": "cohort_1", "catalogue_sha256": "698946d2e755935f", "clock_correction": "on", "clock_window": "[2025-03-01 00:00:
+     [pipeline] STAGE RESULT events: {"raw_rows": 216001964, "raw_by_layout": {"legacy": 70718189, "new": 145283775}, "events": 215138822, "rejected": {"duplicate_event_identical": 863142}, "events_without_category": 13465763, "events_without_product_id": 13465763, "kk.products_snapshot_id": 222344504747
+     [pipeline] STAGE RESULT orders: {"raw_rows": 10621155, "files": 25, "exports": 10621155, "order_lines": 10180712, "month": null, "corrections_applied_in_month": null, "superseded": 440443, "rejected": {}, "clock_corrected_copies": 2736591, "clock_end_guard": {"lines": 261, "copies": 261, "corrected_
+     [pipeline] STAGE RESULT promotion_performance: {"rows": 74, "baseline_quality": {"full": 74}, "attributed_lines": 628012, "promotion_net": "796854994.83", "not_calendar_promotion_lines": 21513, "affected_promotions": null, "kk.promotions_snapshot_id": 1470438907984201061, "kk.events_snapshot_id": 63
+     [pipeline] STAGE RESULT reference: {"rows": {"products": 1200, "promotions": 74}, "catalogue_sha256": "698946d2e755935f", "snapshots": {"products": 2223445047472611753, "promotions": 1470438907984201061}, "seconds": 11.0}
+     [pipeline] events: read-back of snapshot 6383915367827375972 matches the expected counts: 215138822 rows (snapshot count 215138822), 13465763 without category, 13465763 without product_id
+     cache warnings: 0; sort spill messages: 254
+     PASS run log [('started', 'full', 'scale2'), ('succeeded', 'full', 'scale2')]; reconciliation 9 equations (31 rows), all balanced True
+     INFO stage results: {"events": {"events": 215138822, "events_without_category": 13465763, "events_without_product_id": 13465763, "kk.catalogue_sha256": "698946d2e755935f", "raw_by_layout": {"legacy": 70718189, "new": 145283775}, "raw_rows": 216001964, "rejected": {"duplicate_event_identical": 863142}}, "orders": {"clock_corrected_copies": 2736591, "clock_end_guard": {"copies": 261, "corrected_export_2026-05-02": 168, "kept_export_2026-06-02": 93, "lines": 261}, "corrections": {"after": {"corrected": "3678", "discount": "228101682.06", "net": "126
+     LAYOUT events: 732 files, 3,509.0 MB, 732 partitions
+     LAYOUT order_lines: 24 files, 276.8 MB, 24 partitions
+     LAYOUT rejected_rows: 2 files, 34.0 MB, 2 partitions
+     LAYOUT promotion_performance: 60 files, 1.2 MB, 1 partitions
+     RESULT PASS
+  == code hashes after
+     unchanged
+  S2 run=r20261216T144648Z-4d76e2 check=0
+  S2_DONE
+
+==== 8. Summary
+---- Item 2: adaptive query execution (all three runs: every check PASS, every table equal to lake.kk, 732 events files)
+  run                              AQE   wall      reference  orders   events    promotions  tasks orders/promo  spill memory orders/promo  load at start
+  OFF-1 r20261216T120352Z-d230bc   off   1,739 s   19.4 s     373.1 s  1,056.8 s 155.9 s     8,593 / 3,337     0.00 / 0.00 GB             0.39
+  ON-1  r20261216T131433Z-8887b5   on    2,155 s   11.2 s     485.2 s  1,285.7 s 198.0 s     4,706 / 1,414     0.62 / 7.00 GB             3.08
+  OFF-2 r20261216T135657Z-9051bb   off   2,063 s   17.0 s     421.7 s  1,296.2 s 159.4 s     8,593 / 3,337     0.00 / 0.00 GB             3.57
+  K4    r20261216T104629Z-365e7e   on    1,940 s   10.5 s     416.8 s  1,192.8 s 172.5 s     4,706 / 1,414     0.62 / 7.57 GB             n/a (lake.kk)
+  Measured: with AQE on, Spark merged small shuffle partitions (orders 8,593 -> 4,706 tasks, promotions 3,337 -> 1,414); the larger tasks spilled
+  (promotions about 7 GB of memory spill, orders 0.62 GB; none with AQE off). Promotions was faster with AQE off in both pairs (155.9 and 159.4 s
+  against 198.0 and 172.5 s).
+  Not established: a whole-run effect. The two OFF runs differ by 324 s and their events stages by 239 s, which is larger than the OFF/ON difference;
+  the load at the start differed (0.4 against 3.1 and 3.6). Two runs per setting.
+---- Item 3: 1x (K4, same code apart from the scale2 entry, lake.kk) against 2x (S2 r20261216T144648Z-4d76e2, lake.probe)
+  stage                 1x          2x          ratio   spill memory / disk 1x      2x
+  reference             10.5 s      11.0 s      1.05    0 / 0                       0 / 0
+  orders                416.8 s     752.7 s     1.81    0.62 / 0.05 GB              3.89 / 0.42 GB
+  events                1,192.8 s   2,549.1 s   2.14    7.88 / 0.54 GB              19.95 / 1.20 GB
+  promotion_performance 172.5 s     616.4 s     3.57    7.57 / 1.82 GB              14.88 / 3.66 GB
+  outside the stages    147.4 s     267.8 s     1.82
+  whole run             1,940 s     4,197 s     2.16    (70.0 min; 1x 32.3 min)
+  Volume 2x: raw clickstream rows 216,001,964 (1x 107,923,388); events 215,138,822 (1x 107,493,893); order export lines 10,621,155 (1x 5,310,290).
+  Promotions executor time 648 s -> 2,371 s (3.7x). No out-of-memory error, no cache warnings; every check PASS.
+  Projection to 3x (an estimate from two measured points; 3x cannot be generated because the generator stops at 2.0):
+    each stage continued in a straight line from 1x to 2x: 12 + 1,089 + 3,905 + 1,060 s + 388 s outside the stages = 6,454 s = 107.6 min;
+    promotions instead growing like volume^1.84 (its measured 1x->2x rate: 616.4 / 172.5 = 2^1.84): 1,298 s, total 6,692 s = 111.5 min.
+    So about 108-112 minutes. Not measured: whether memory still suffices at 3x; spill doubled from 1x to 2x.

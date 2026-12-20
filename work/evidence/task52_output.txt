@@ -1,0 +1,414 @@
+Task 5.2 evidence: production launcher and write self-check: automated tests S0-S12, S3 timing and re-run,
+manual tests S13-S14, teardown S15 and final state, and the review fix for exit codes (E1-E12).
+Harness: temporary scripts in /tmp/kk_52 (orchestrate.py, probe_job.py, orphans.py); synthetic lake.probe.t52 only.
+Lines below are the harness log, unedited and in run order, including the first failed run and the superseded S1 result.
+Sections are appended in time order, each with its own ######## heading.
+================================================================================
+
+== S0 pre-state and lake.probe setup
+  lock file exists: True (189 bytes); lock free: True; LOG_DIR exists before: False
+  PASS lock free before tests
+  PASS setup through the launcher exits 0 | rc=0
+  PASS setup created lake.probe
+  PASS logs folder created inside kk-lake, outside the warehouse | /home/jovyan/lake/logs
+
+== S1 self-check refusals; read-only sessions need no lock
+  PASS direct spark-submit (no launcher) refused with 77 | rc=77
+  PASS   reason given | ['[kk self-check] REFUSED: no launcher run id/token in the environment. Write jobs must be started with jobs/launch.py. No Spark session was created.']
+  PASS   no Spark session was created (no new event log) | set()
+  PASS forged run id/token refused with 77 | rc=77
+  PASS read-only session works with the lock FREE (no self-check) | rc=0
+  PASS hang job started
+  PASS REAL token copied from the lock file refused with 77 (no ancestor holds the lock) | rc=77
+  PASS read-only session works while the lock is HELD | rc=0
+  PASS launcher-started job passed the self-check
+  PASS lock free after the hang job was stopped
+
+ALL PASSED: S0 S1
+
+== S2 non-interactive terminal launch: sessions, inheritance, record, log
+  FAIL job committing
+
+STOPPED AT FIRST FAILURE: job committing
+
+######## RE-RUN after fixes F1 (fdinfo lock detection) and F2 (pidfd syscalls); S1 result above is SUPERSEDED (its final lock check was a false PASS)
+
+== S1 self-check refusals; read-only sessions need no lock
+  PASS direct spark-submit (no launcher) refused with 77 | rc=77
+  PASS   reason given | ['[kk self-check] REFUSED: no launcher run id/token in the environment. Write jobs must be started with jobs/launch.py. No Spark session was created.']
+  PASS   no Spark session was created (no new event log) | set()
+  PASS forged run id/token refused with 77 | rc=77
+  PASS read-only session works with the lock FREE (no self-check) | rc=0
+  PASS hang job started
+  PASS REAL token copied from the lock file refused with 77 (no ancestor holds the lock) | rc=77
+  PASS read-only session works while the lock is HELD | rc=0
+  PASS launcher-started job passed the self-check
+  PASS lock free after the hang job was stopped
+
+== S2 non-interactive terminal launch: sessions, inheritance, record, log
+  PASS job committing
+  launcher pid 78992 sid 78134 pgid 78140; job session 78994: [(78994, 'java', 78992), (79058, 'python3', 78994)]
+  PASS launcher is NOT in the job's session
+  PASS job session led by the spark-submit JVM
+  PASS job session holds only the job (JVM and its descendants)
+  PASS job session excludes Jupyter, tini and the caller
+  PASS lock holders = launcher + JVM; Python driver has no copy | holders=[78992, 78994] driver=[79058]
+  PASS run record written with session, leader pid and start time
+  PASS exit 0; lock free; lock file says released, no token | rc=0 owner={'run_id': 'r20261214T132118Z-3057ee', 'state': 'released', 'end_utc': '2026-12-14T13:21:53+00:00', 'exit_code': 0, 'outcome': 'succeeded'}
+  PASS record finished, job log written
+  PASS job session empty after release
+
+== S3 busy: second launch from a terminal and from a Jupyter kernel
+  PASS holder running
+  PASS terminal launch BUSY with 75 within 2 s | rc=75 elapsed=1.32s
+  PASS   shows owner clue and the real holders (the JVM)
+  PASS   no Spark process started
+  kernel output: [launch] BUSY: another writer holds the lock. Not waiting; no Spark process started. | [launch] owner details from the lock file (a clue only): {"run_id": "r20261214T132154Z-a5f2f1", "job": "/tmp/kk_52/probe_job.py", "origin": "terminal", "start_utc": "2026-12-14T13:21:54+00:00", "launcher_pid": 798
+  PASS Jupyter-kernel launch (notebook helper) BUSY with 75
+  PASS   no Spark process started
+  PASS lock free afterwards
+
+== S4 job failure
+  PASS launcher returns the job's exit code 1; lock free | rc=1 outcome=failed (exit 1)
+
+== S5 SIGTERM, SIGINT, SIGHUP to the launcher
+  PASS SIGTERM: job committing
+  PASS SIGTERM: job stopped, exit >= 128, session empty, lock free | rc=143 after 1.2s; ['[launch] RELEASED run=r20261214T132241Z-dd8e6a: stopped by signal SIGTERM; exit 143']
+  PASS SIGINT: job committing
+  PASS SIGINT: job stopped, exit >= 128, session empty, lock free | rc=143 after 1.0s; ['[launch] RELEASED run=r20261214T132308Z-c58d9b: stopped by signal SIGINT; exit 143']
+  PASS SIGHUP: job committing
+  PASS SIGHUP: job stopped, exit >= 128, session empty, lock free | rc=143 after 1.0s; ['[launch] RELEASED run=r20261214T132333Z-0d09b1: stopped by signal SIGHUP; exit 143']
+
+== S6 only the Python driver killed
+  PASS job committing
+  PASS lock held for as long as the JVM lived after the driver died | 5 samples
+  PASS lock free after the JVM exited | rc=137
+
+== S7 launcher SIGKILLed: the JVM alone holds the lock
+  PASS job committing
+  PASS holders are the job's processes only (launcher gone) | locked holders=[81516]
+  PASS lock still enforced by the kernel
+  /proc/locks FLOCK lines now: 0 (kernel hides a flock whose locker died; fdinfo still shows it)
+  PASS 3 competing launches all BUSY | [75, 75, 75]
+  lock file: /home/jovyan/lake/locks/kk_writer.lock
+  LOCK HELD
+    holders (descriptor carries the flock, from /proc/<pid>/fdinfo): [{"pid": 81516, "comm": "java", "sid": 81516, "cmd": "/usr/lib/jvm/java-21-openjdk-amd64/bin/java -cp /usr/local/spark/conf/:/usr/local/spark/jars/slf4j-a"}]
+    other processes with the file open but no lock: []
+    owner details in the lock file (a clue only): {"run_id": "r20261214T132417Z-e68adc", "job": "/tmp/kk_52/probe_job.py", "origin": "terminal", "start_utc": "2026-12-14T13:24:17+00:00", "launcher_pid": 81514, "job_sid": 81516, "job_leader_pid": 81516, "state": "running"}
+    run records marked running: [{"run_id": "r20261214T131648Z-8e424b", "job": "probe_job.py", "job_sid": 76671, "job_alive": false, "launcher_alive": false}, {"run_id": "r20261214T131834Z-ad5dc1", "job": "probe_job.py", "job_sid": 77745, "job_alive": false, "launcher_alive": false}, {"run_id": "r20261214T132417Z-e68adc", "job": "probe_job.py", "job_sid": 81516, "job_alive": true, "launcher_alive": false}]
+  PASS --status: HELD, real holder = JVM, record shows launcher dead and job alive
+  PASS lock free once the JVM exited
+
+== S8 leftover job processes after the JVM exits
+  PASS launcher alive: leftover stopped before release; exit 0; lock free | ['26/12/14 13:25:22 INFO SparkContext: Submitted application: kk-t52-leftover', '[job leftover pid=83759 ppid=83700 sid=83700] LEFTOVER child started (sleep 20 )', "[launch] JVM exited; waiting up to 10s for leftover job processes: [(83867, 'sleep')]", '[launch] leftover job processes stopped: True']
+  PASS started
+  launcher dead: JVM exited; leftover processes still in the job session: [(84086, 'sleep')]; lock free: True
+  PASS LIMITATION confirmed: with the launcher dead the lock is freed while a leftover process lives
+  PASS leftover removed by its verified pid (session and start time)
+
+ALL PASSED: S1 S2 S3 S4 S5 S6 S7 S8
+
+######## S5 re-run after exit-code correction (128 + signal received by the launcher)
+
+== S5 SIGTERM, SIGINT, SIGHUP to the launcher
+  PASS SIGTERM: job committing
+  PASS SIGTERM: job stopped, exit 128+15, session empty, lock free | rc=143 after 0.9s; ['[launch] RELEASED run=r20261214T132619Z-fd256b: stopped by signal SIGTERM; exit 143']
+  PASS SIGINT: job committing
+  PASS SIGINT: job stopped, exit 128+2, session empty, lock free | rc=130 after 0.9s; ['[launch] RELEASED run=r20261214T132645Z-bdd12a: stopped by signal SIGINT; exit 130']
+  PASS SIGHUP: job committing
+  PASS SIGHUP: job stopped, exit 128+1, session empty, lock free | rc=129 after 0.9s; ['[launch] RELEASED run=r20261214T132706Z-0e98fe: stopped by signal SIGHUP; exit 129']
+
+ALL PASSED: S5
+
+== S9 --status never takes the lock
+  PASS contender never found the lock busy while --status ran | 61 status calls; contender acquired 11674532 times, busy 0 times
+
+== S10 --stop: refusals, then a verified stop of a job that ignores TERM
+  PASS stubborn job running
+  PASS unknown run refused (78) | STOP REFUSED for run rDOESNOTEXIST: no readable run record /home/jovyan/lake/logs/rDOESNOTEXIST.json. Nothing was signalled.
+  PASS t52fake-jupyter refused (78) | STOP REFUSED for run t52fake-jupyter: ambiguous: other running records claim session 1: ['t52fake-tini']. Nothing was signalled.
+  PASS t52fake-tini refused (78) | STOP REFUSED for run t52fake-tini: ambiguous: other running records claim session 1: ['t52fake-jupyter']. Nothing was signalled.
+  PASS t52fake-boot refused (78) | STOP REFUSED for run t52fake-boot: the container has restarted since this run began (boot id differs). Nothing was signalled.
+  PASS same session claimed twice -> ambiguous, refused (78) | STOP REFUSED for run t52fake-reuse: ambiguous: other running records claim session 85290: ['r20261214T132759Z-d37323']. Nothing was signalled.
+  PASS real run refused while a duplicate record exists (ambiguous) | STOP REFUSED for run r20261214T132759Z-d37323: ambiguous: other running records claim session 85290: ['t52fake-reuse']. Nothing was signalled.
+  PASS leader start time differs -> PID reuse, refused (78) | STOP REFUSED for run r20261214T132759Z-d37323: pid 85290 now belongs to a different process (start time 1766993 != 1766994): PID reuse. Nothing was signalled.
+  PASS after all refusals the job is untouched
+  PASS dry run verifies and signals nothing | verified run r20261214T132759Z-d37323: job probe_job.py, session 85290, leader pid 85290 (start 1766993, holds the lock); members: [(85290, 'java'), (85350, 'python3'), (85456, 'python3')]
+dry run: no
+  verified run r20261214T132759Z-d37323: job probe_job.py, session 85290, leader pid 85290 (start 1766993, holds the lock); members: [(85290, 'java'), (85350, 'python3'), (85456, 'python3')]
+  sending TERM to session 85290: [85290, 85350, 85456]
+  still alive after 30s, sending KILL: [85456]
+  session 85290 empty: True; lock FREE
+  PASS verified stop: TERM, then KILL for the process ignoring TERM; session empty; lock free | 30.7s
+  PASS record marked stopped by operator
+
+ALL PASSED: S9 S10
+
+== S10b protected-session refusals, one fake record at a time (S10 hit the ambiguity check first)
+  PASS t52fake-jupyter (pid 7 jupyter-lab, session 1) refused as protected | STOP REFUSED for run t52fake-jupyter: session 1 is protected (init/tini, Jupyter or this shell). Nothing was signalled.
+  PASS t52fake-tini (pid 1 tini, session 1) refused as protected | STOP REFUSED for run t52fake-tini: session 1 is protected (init/tini, Jupyter or this shell). Nothing was signalled.
+  PASS t52fake-caller (pid 85605 python3, session 85605) refused as protected | STOP REFUSED for run t52fake-caller: session 85605 is protected (init/tini, Jupyter or this shell). Nothing was signalled.
+  jupyter-lab and tini still running: True
+S10b PASSED
+
+== S11 10 rounds x 8 simultaneous launches
+  PASS round 1: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 2: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 3: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 4: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 5: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 6: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 7: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 8: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 9: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS round 10: exactly one winner | [0, 75, 75, 75, 75, 75, 75, 75]
+  PASS lock free afterwards
+
+== S12 20 SIGKILLs of the job session during Iceberg commits on lake.probe
+  PASS kill 1: job committing
+  PASS kill 1: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 2: job committing
+  PASS kill 2: launcher reports exit 137, lock free | after ~4 commits
+  PASS kill 3: job committing
+  PASS kill 3: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 4: job committing
+  PASS kill 4: launcher reports exit 137, lock free | after ~3 commits
+  PASS kill 5: job committing
+  PASS kill 5: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 6: job committing
+  PASS kill 6: launcher reports exit 137, lock free | after ~5 commits
+  PASS kill 7: job committing
+  PASS kill 7: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 8: job committing
+  PASS kill 8: launcher reports exit 137, lock free | after ~1 commits
+  PASS kill 9: job committing
+  PASS kill 9: launcher reports exit 137, lock free | after ~1 commits
+  PASS kill 10: job committing
+  PASS kill 10: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 11: job committing
+  PASS kill 11: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 12: job committing
+  PASS kill 12: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 13: job committing
+  PASS kill 13: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 14: job committing
+  PASS kill 14: launcher reports exit 137, lock free | after ~3 commits
+  PASS kill 15: job committing
+  PASS kill 15: launcher reports exit 137, lock free | after ~3 commits
+  PASS kill 16: job committing
+  PASS kill 16: launcher reports exit 137, lock free | after ~3 commits
+  PASS kill 17: job committing
+  PASS kill 17: launcher reports exit 137, lock free | after ~1 commits
+  PASS kill 18: job committing
+  PASS kill 18: launcher reports exit 137, lock free | after ~1 commits
+  PASS kill 19: job committing
+  PASS kill 19: launcher reports exit 137, lock free | after ~2 commits
+  PASS kill 20: job committing
+  PASS kill 20: launcher reports exit 137, lock free | after ~4 commits
+  [job verify pid=94766 ppid=94705 sid=85638] VERIFY snapshots=132 mismatches=0 current_rows=132000 referenced_data_files=924
+  PASS every committed snapshot is complete (summary rows == rows read at that snapshot)
+  data files on disk 553, referenced by snapshots 924: -371 unreferenced (orphan) files left by killed writes
+
+ALL PASSED: S11 S12
+ORPHANS data files on disk=553 distinct referenced by any snapshot=528 in current snapshot=528 on disk but never referenced=25 referenced but missing on disk=0
+
+######## S3 timing breakdown (2026-12-14 13:47-13:49 UTC; temporary /tmp/kk_52/timing.py; holder = launcher + hang job, lock held throughout)
+Why: S3 reported "75 within 2 s, elapsed 1.32 s". That figure ran from starting the launcher process to the end of the
+harness wait(), which includes a fixed 0.4 s harness sleep; and the S3 check used a 2 s threshold, not the plan's 1 s.
+Inside the container (no docker exec), n=20 each:
+  A  python3 start-up only (no imports)                      median     20.7 ms   min     19.5   max     33.6
+  B  python3 start-up + import launch (modules on bind mount) median    419.8 ms   min    341.6   max    686.9
+  C  whole launcher process, start to exit 75                median    402.3 ms   min    362.5   max    601.8
+  D1 lock attempt: open + flock(NB) -> refused               median      0.0 ms   min      0.0   max      0.1
+  D2 busy report: read owner clue + scan /proc for holders   median      0.8 ms   min      0.7   max      1.4
+  D3 run() inside a running launcher, call to return 75      median      1.0 ms   min      0.9   max      1.5
+  import time, largest cumulative (us): launch 299413; kk.spark 122727; kk.schemas 110232; dataclasses 59035; kk.config 52444
+From the host (Git Bash), docker compose exec of the launcher, holder running: exit 75 each time, 3802 / 4543 / 2193 / 2217 / 5215 ms
+Holder stopped with SIGTERM afterwards: RELEASED ... stopped by signal SIGTERM; exit 143; lock free.
+
+######## S13/S14 manual tests by the operator (2026-12-14 13:52-14:02 UTC), verified from the read-only monitor
+######## (/tmp/kk_52/monitor.txt), the run records, the job logs and Jupyter's server log (kernel lines only, no token)
+S13 interactive terminal (docker compose exec spark bash): run r20261214T135225Z-b7ee2a, launcher pid 97637 in its own
+    process group (pgid 97637) inside the shell's session (sid 97557) = the interactive job-control case W4 never tested;
+    job session 97645 separate. 29 commits; Ctrl-C -> "stopped by signal SIGINT; exit 130" at 13:53:19; session empty; lock FREE.   PASS
+S14a JupyterLab interrupt: server "Kernel interrupted" 13:56:50.5; run r20261214T135509Z-908b65 (launcher in its own session
+    99426, kernel session 99378), 83 commits -> "stopped by signal SIGTERM; exit 143" at 13:56:51; lock FREE.            PASS
+(extra) run r20261214T135652Z-f08c2b started 13:56:52 (1 s later), 0 commits; server "Kernel interrupted" 13:56:59.8 ->
+    exit 143 at 13:57:00; lock FREE. Interrupt behaviour correct; origin of this run to be confirmed with the operator.
+S14b kernel restart: run r20261214T135800Z-1c2b87, 6 commits; JVM gone 13:58:31.2 with "stopped by signal SIGTERM; exit 143";
+    server "Kernel restarted" 13:58:31.8.  EXPECTED: job keeps running.                                                 FAIL (vs plan)
+S14c kernel shutdown: run r20261214T140101Z-ae390d, 12 commits; JVM gone 14:01:36.0 with "stopped by signal SIGTERM; exit 143";
+    server "Kernel shutdown" 14:01:35.6.  EXPECTED: job keeps running.                                                  FAIL (vs plan)
+Cause (read from installed code): jupyter_client 8.9.1 manager.py _async_shutdown_kernel() calls _async_interrupt_kernel()
+    (SIGINT to the kernel) as its FIRST step for every shutdown and restart (line 630). The notebook helper receives this as
+    KeyboardInterrupt, the same as the stop button, and asks the launcher to stop the job. The launcher itself behaved as designed.
+Safety after all manual runs: every stop was clean (exit 130/143, session empty, lock released); read-only verify of
+    lake.probe.t52: snapshots=262 mismatches=0 current_rows=262000 (132 from S12 + 130 manual commits); lock holders [].
+
+######## S3 re-run with the corrected check (< 1 s, timer = launcher start to exit, no harness sleep)
+
+== S3 busy: second launch from a terminal and from a Jupyter kernel
+  PASS holder running
+  PASS terminal launch BUSY with 75 in under 1 s (launcher start to exit) | rc=75 elapsed=0.363s
+  PASS   shows owner clue and the real holders (the JVM)
+  PASS   no Spark process started
+  kernel output: [launch] BUSY: another writer holds the lock. Not waiting; no Spark process started. | [launch] owner details from the lock file (a clue only): {"run_id": "r20261214T140917Z-2f96b1", "job": "/tmp/kk_52/probe_job.py", "origin": "terminal", "start_utc": "2026-12-14T14:09:17+00:00", "launcher_pid": 107
+  PASS Jupyter-kernel launch (notebook helper) BUSY with 75 in under 1 s (launch() call to return) | elapsed=0.41s
+  PASS   no Spark process started
+  PASS lock free afterwards
+
+ALL PASSED: S3
+
+######## Read-only monitor log during the manual tests (/tmp/kk_52/monitor.txt, unedited)
+
+### monitor started 2026-12-14T13:45:26+00:00 pid 96317
+13:45:26.122 launcher=[] job_jvm=[] kernels=[] lock=FREE
+13:47:48.986 launcher=[(96663, 'sid96663', 'pgid96663'), (96670, 'sid96670', 'pgid96670')] job_jvm=[] kernels=[] lock=FREE
+13:47:49.992 launcher=[(96663, 'sid96663', 'pgid96663'), (96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675'), (96679, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'bash'), (96679, 'bash')]
+13:47:50.495 launcher=[(96663, 'sid96663', 'pgid96663'), (96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:08.120 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:17.666 launcher=[(96670, 'sid96670', 'pgid96670'), (96947, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:18.170 launcher=[(96670, 'sid96670', 'pgid96670'), (96958, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:18.673 launcher=[(96670, 'sid96670', 'pgid96670'), (96960, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:19.679 launcher=[(96670, 'sid96670', 'pgid96670'), (96961, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:20.184 launcher=[(96670, 'sid96670', 'pgid96670'), (96962, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:20.687 launcher=[(96670, 'sid96670', 'pgid96670'), (96964, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:21.189 launcher=[(96670, 'sid96670', 'pgid96670'), (96965, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:21.694 launcher=[(96670, 'sid96670', 'pgid96670'), (96973, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:22.197 launcher=[(96670, 'sid96670', 'pgid96670'), (96975, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:22.699 launcher=[(96670, 'sid96670', 'pgid96670'), (96977, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:23.202 launcher=[(96670, 'sid96670', 'pgid96670'), (96978, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:23.705 launcher=[(96670, 'sid96670', 'pgid96670'), (96979, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:24.207 launcher=[(96670, 'sid96670', 'pgid96670'), (96981, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:24.711 launcher=[(96670, 'sid96670', 'pgid96670'), (96982, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:25.214 launcher=[(96670, 'sid96670', 'pgid96670'), (96990, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:25.717 launcher=[(96670, 'sid96670', 'pgid96670'), (96992, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:26.220 launcher=[(96670, 'sid96670', 'pgid96670'), (96993, 'sid96663', 'pgid96663')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:26.723 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:29.240 launcher=[(96670, 'sid96670', 'pgid96670'), (97002, 'sid97002', 'pgid97002')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:30.750 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:34.776 launcher=[(96670, 'sid96670', 'pgid96670'), (97017, 'sid97017', 'pgid97017')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:35.782 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:37.794 launcher=[(96670, 'sid96670', 'pgid96670'), (97031, 'sid97031', 'pgid97031')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:38.297 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:40.309 launcher=[(96670, 'sid96670', 'pgid96670'), (97038, 'sid97038', 'pgid97038')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:40.812 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:42.824 launcher=[(96670, 'sid96670', 'pgid96670'), (97052, 'sid97052', 'pgid97052')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:48:45.844 launcher=[(96670, 'sid96670', 'pgid96670')] job_jvm=[(96675, 'sid96675')] kernels=[] lock=HELD by [(96670, 'python3'), (96675, 'java')]
+13:49:41.178 launcher=[] job_jvm=[] kernels=[] lock=FREE
+13:52:24.651 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[] kernels=[] lock=FREE
+13:52:25.153 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[] kernels=[] lock=HELD by [(97637, 'python')]
+13:52:25.661 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[(97645, 'sid97645'), (97649, 'sid97645'), (97650, 'sid97645')] kernels=[] lock=HELD by [(97637, 'python'), (97645, 'bash'), (97649, 'bash'), (97650, 'java')]
+13:52:26.172 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[(97645, 'sid97645')] kernels=[] lock=HELD by [(97637, 'python'), (97645, 'java')]
+13:53:06.012 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[(97645, 'sid97645'), (98557, 'sid97645')] kernels=[] lock=HELD by [(97637, 'python'), (97645, 'java'), (98557, 'jspawnhelper')]
+13:53:06.514 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[(97645, 'sid97645')] kernels=[] lock=HELD by [(97637, 'python'), (97645, 'java')]
+13:53:19.107 launcher=[(97637, 'sid97557', 'pgid97637')] job_jvm=[] kernels=[] lock=HELD by [(97637, 'python')]
+13:53:19.608 launcher=[] job_jvm=[] kernels=[] lock=FREE
+13:54:56.838 launcher=[] job_jvm=[] kernels=[(99378, 'sid99378')] lock=FREE
+13:55:09.384 launcher=[(99426, 'sid99426', 'pgid99426')] job_jvm=[] kernels=[(99378, 'sid99378')] lock=FREE
+13:55:09.888 launcher=[(99426, 'sid99426', 'pgid99426')] job_jvm=[(99427, 'sid99427'), (99431, 'sid99427'), (99432, 'sid99427')] kernels=[(99378, 'sid99378')] lock=HELD by [(99426, 'python'), (99427, 'bash'), (99431, 'bash'), (99432, 'java')]
+13:55:10.391 launcher=[(99426, 'sid99426', 'pgid99426')] job_jvm=[(99427, 'sid99427')] kernels=[(99378, 'sid99378')] lock=HELD by [(99426, 'python'), (99427, 'java')]
+13:56:49.610 launcher=[(99426, 'sid99426', 'pgid99426')] job_jvm=[(99427, 'sid99427')] kernels=[(99378, 'sid99378')] lock=HELD by [(99426, 'python'), (99427, 'java'), (102764, 'jspawnhelper')]
+13:56:50.116 launcher=[(99426, 'sid99426', 'pgid99426')] job_jvm=[(99427, 'sid99427')] kernels=[(99378, 'sid99378')] lock=HELD by [(99426, 'python'), (99427, 'java')]
+13:56:51.650 launcher=[(99426, 'sid99426', 'pgid99426')] job_jvm=[] kernels=[(99378, 'sid99378')] lock=HELD by [(99426, 'python')]
+13:56:52.179 launcher=[(102862, 'sid102862', 'pgid102862')] job_jvm=[] kernels=[(99378, 'sid99378')] lock=FREE
+13:56:52.687 launcher=[(102862, 'sid102862', 'pgid102862')] job_jvm=[(102873, 'sid102873'), (102877, 'sid102873'), (102878, 'sid102873')] kernels=[(99378, 'sid99378')] lock=HELD by [(102862, 'python'), (102873, 'bash'), (102877, 'bash'), (102878, 'java')]
+13:56:53.194 launcher=[(102862, 'sid102862', 'pgid102862')] job_jvm=[(102873, 'sid102873')] kernels=[(99378, 'sid99378')] lock=HELD by [(102862, 'python'), (102873, 'java')]
+13:57:00.758 launcher=[] job_jvm=[] kernels=[(99378, 'sid99378')] lock=FREE
+13:58:00.462 launcher=[(103116, 'sid103116', 'pgid103116')] job_jvm=[] kernels=[(99378, 'sid99378')] lock=FREE
+13:58:00.965 launcher=[(103116, 'sid103116', 'pgid103116')] job_jvm=[(103117, 'sid103117')] kernels=[(99378, 'sid99378')] lock=HELD by [(103116, 'python'), (103117, 'java')]
+13:58:31.232 launcher=[(103116, 'sid103116', 'pgid103116')] job_jvm=[] kernels=[(99378, 'sid99378')] lock=HELD by [(103116, 'python')]
+13:58:31.733 launcher=[] job_jvm=[] kernels=[(99378, 'sid99378')] lock=FREE
+13:58:32.235 launcher=[] job_jvm=[] kernels=[(103630, 'sid103630')] lock=FREE
+14:01:00.768 launcher=[(104006, 'sid104006', 'pgid104006')] job_jvm=[] kernels=[(103630, 'sid103630')] lock=FREE
+14:01:01.270 launcher=[(104006, 'sid104006', 'pgid104006')] job_jvm=[(104007, 'sid104007'), (104011, 'sid104007'), (104012, 'sid104007')] kernels=[(103630, 'sid103630')] lock=HELD by [(104006, 'python'), (104007, 'bash'), (104011, 'bash'), (104012, 'java')]
+14:01:01.774 launcher=[(104006, 'sid104006', 'pgid104006')] job_jvm=[(104007, 'sid104007')] kernels=[(103630, 'sid103630')] lock=HELD by [(104006, 'python'), (104007, 'java')]
+14:01:36.033 launcher=[(104006, 'sid104006', 'pgid104006')] job_jvm=[] kernels=[(103630, 'sid103630')] lock=HELD by [(104006, 'python')]
+14:01:36.535 launcher=[] job_jvm=[] kernels=[] lock=FREE
+14:03:35.334 launcher=[] job_jvm=[(105152, 'sid105146')] kernels=[] lock=FREE
+14:05:01.002 launcher=[] job_jvm=[] kernels=[] lock=FREE
+14:09:17.192 launcher=[(107162, 'sid107154', 'pgid107160')] job_jvm=[] kernels=[] lock=FREE
+14:09:17.695 launcher=[(107162, 'sid107154', 'pgid107160')] job_jvm=[(107164, 'sid107164'), (107168, 'sid107164'), (107169, 'sid107164')] kernels=[] lock=HELD by [(107162, 'python3'), (107164, 'bash'), (107168, 'bash'), (107169, 'java')]
+14:09:18.199 launcher=[(107162, 'sid107154', 'pgid107160')] job_jvm=[(107164, 'sid107164')] kernels=[] lock=HELD by [(107162, 'python3'), (107164, 'java')]
+14:09:37.327 launcher=[(107162, 'sid107154', 'pgid107160')] job_jvm=[(107164, 'sid107164')] kernels=[(107351, 'sid107351')] lock=HELD by [(107162, 'python3'), (107164, 'java')]
+14:09:38.836 launcher=[(107162, 'sid107154', 'pgid107160'), (107368, 'sid107368', 'pgid107368')] job_jvm=[(107164, 'sid107164')] kernels=[(107351, 'sid107351')] lock=HELD by [(107162, 'python3'), (107164, 'java')]
+14:09:39.340 launcher=[(107162, 'sid107154', 'pgid107160')] job_jvm=[(107164, 'sid107164')] kernels=[] lock=HELD by [(107162, 'python3'), (107164, 'java')]
+14:09:40.346 launcher=[] job_jvm=[] kernels=[] lock=FREE
+### monitor stopped 2026-12-14T14:09:53+00:00
+
+######## S15 teardown (2026-12-14 14:09-14:12 UTC)
+monitor stopped; lake.probe dropped through the launcher (run r20261214T140954Z-8b8db4, self-check PASS, exit 0, namespaces now [])
+warehouse empty; removed: 62 test event logs (13:16:31-14:10:17; 13 baseline kept), 112 run records/logs (all job=/tmp/kk_52/probe_job.py), jobs/__pycache__ and jobs/kk/__pycache__, /tmp/kk_52
+kept: lock file, logs/ folder (empty), evidence/__pycache__ (09:48, predates Task 5.2)
+S15 final-state checks (14:12 UTC; added here at the 2026-12-14 review, previously recorded only in the planning notes):
+    raw manifest sha256sum -c OK (manifest hash 2d4a603ce0557fb5...); warehouse 0 entries (lake.kk never created); event logs 13 (= baseline);
+    logs/ empty; lock FREE (kernel probe), lock file holds only a "released" record, no token; only tini and jupyter-lab running;
+    docker-compose.yml 3d0aa190f139b290 / spark-defaults.conf b03f5f1063422843 / .env mtime 2026-12-12 11:40:55 unchanged;
+    Git 0 commits, 0 staged; no inferSchema/mergeSchema in jobs/; no 32-hex token values in this file.
+    jobs/kk/__pycache__ was recreated by the verification's own import at 14:11:13 and removed again.
+
+######## Fix after review: exit-code collision (2026-12-14 14:21-14:24 UTC). New launcher code 71 = the job failed with a
+######## reserved code (64 70 71 75 77 78 129 130 143); the original is kept as job_exit_code. Temporary harness /tmp/kk_52e; NO Iceberg writes.
+
+== E1-E3 ordinary job codes pass through unchanged
+  PASS job exits 0: launcher 0, job_exit_code 0, lock free | rc=0; ['[launch] RELEASED run=r20261214T142127Z-4cafe4: succeeded; exit 0']
+  PASS job exits 1: launcher 1, job_exit_code 1, lock free | rc=1; ['[launch] RELEASED run=r20261214T142135Z-44be6a: failed (job exit 1); exit 1']
+  PASS job exits 3: launcher 3, job_exit_code 3, lock free | rc=3; ['[launch] RELEASED run=r20261214T142141Z-777148: failed (job exit 3); exit 3']
+  PASS job exits 3 after a real Spark session (code through the JVM): launcher 3, job_exit_code 3, lock free | rc=3; ['[launch] RELEASED run=r20261214T142146Z-a8c2cf: failed (job exit 3); exit 3']
+
+== E4 job exits a reserved launcher code -> 71, original kept
+  PASS job exits 64: launcher 71, job_exit_code 64, lock free | rc=71; ['[launch] RELEASED run=r20261214T142207Z-5d5825: failed (job exit 64, a reserved code; launcher returns 71); exit 71']
+  PASS   RELEASED line shows the job's 64
+  PASS job exits 70: launcher 71, job_exit_code 70, lock free | rc=71; ['[launch] RELEASED run=r20261214T142212Z-5872a4: failed (job exit 70, a reserved code; launcher returns 71); exit 71']
+  PASS   RELEASED line shows the job's 70
+  PASS job exits 71: launcher 71, job_exit_code 71, lock free | rc=71; ['[launch] RELEASED run=r20261214T142219Z-fec670: failed (job exit 71, a reserved code; launcher returns 71); exit 71']
+  PASS   RELEASED line shows the job's 71
+  PASS job exits 75: launcher 71, job_exit_code 75, lock free | rc=71; ['[launch] RELEASED run=r20261214T142226Z-2f9bae: failed (job exit 75, a reserved code; launcher returns 71); exit 71']
+  PASS   RELEASED line shows the job's 75
+  PASS job exits 77: launcher 71, job_exit_code 77, lock free | rc=71; ['[launch] RELEASED run=r20261214T142232Z-115d36: failed (job exit 77, a reserved code; launcher returns 71); exit 71']
+  PASS   RELEASED line shows the job's 77
+  PASS job exits 78: launcher 71, job_exit_code 78, lock free | rc=71; ['[launch] RELEASED run=r20261214T142237Z-076c64: failed (job exit 78, a reserved code; launcher returns 71); exit 71']
+  PASS   RELEASED line shows the job's 78
+
+== E5 job exits 129/130/143 by itself (no stop requested) -> 71
+  PASS job exits 129: launcher 71, job_exit_code 129, lock free | rc=71; ['[launch] RELEASED run=r20261214T142241Z-39a8cd: failed (job exit 129, a reserved code; launcher returns 71); exit 71']
+  PASS job exits 130: launcher 71, job_exit_code 130, lock free | rc=71; ['[launch] RELEASED run=r20261214T142246Z-ae324e: failed (job exit 130, a reserved code; launcher returns 71); exit 71']
+  PASS job exits 143: launcher 71, job_exit_code 143, lock free | rc=71; ['[launch] RELEASED run=r20261214T142251Z-d4c188: failed (job exit 143, a reserved code; launcher returns 71); exit 71']
+
+== E6 job killed from outside with SIGKILL -> 137 passed through
+  PASS job hanging
+  PASS launcher 137, job_exit_code 137, lock free | ['[launch] RELEASED run=r20261214T142255Z-5e97ba: failed (job exit 137); exit 137']
+
+== E7 SIGINT to the launcher -> 130, job's real code recorded
+  PASS job hanging
+  PASS launcher 130; record keeps the job's own code | job_exit_code=143; ['[launch] RELEASED run=r20261214T142300Z-8dbf25: stopped by signal SIGINT (job exit 143); exit 130']
+
+== E8 busy -> 75 and no run record
+  PASS holder hanging
+  PASS second launch 75, no new run record | rc=75
+  PASS holder stopped 143
+
+== E9 job path does not exist -> 64, nothing started
+  PASS usage error 64, no run record, lock free | [launch] usage error: job must be an existing .py file, got '/tmp/kk_52e/does_not_exist.py'
+
+== E10 spark-submit not on PATH -> 70, lock released
+  PASS launcher error 70; lock free; lock file says released / launch failed | [launch] launcher error: cannot start spark-submit: [Errno 2] No such file or directory: 'spark-submit'
+
+== E11 notebook helper in a real Jupyter kernel, job exits 75 -> 71
+  PASS helper returns 71 (not 75); output names job exit 75 | ['[launch] RELEASED run=r20261214T142316Z-cf210a: failed (job exit 75, a reserved code; launcher returns 71); exit 71', 'RC 71']
+
+== E12 regression: busy, failure, SIGTERM / SIGINT / SIGHUP
+  PASS holder hanging
+  PASS busy 75 in under 1 s | 0.372s
+  PASS job failure 1: launcher 1, job_exit_code 1, lock free | rc=1; ['[launch] RELEASED run=r20261214T142329Z-6e7748: failed (job exit 1); exit 1']
+  PASS SIGTERM: hanging
+  PASS SIGTERM: launcher 143, session empty, lock free | ['[launch] RELEASED run=r20261214T142334Z-6983ff: stopped by signal SIGTERM (job exit 143); exit 143']
+  PASS SIGINT: hanging
+  PASS SIGINT: launcher 130, session empty, lock free | ['[launch] RELEASED run=r20261214T142339Z-c07783: stopped by signal SIGINT (job exit 143); exit 130']
+  PASS SIGHUP: hanging
+  PASS SIGHUP: launcher 129, session empty, lock free | ['[launch] RELEASED run=r20261214T142345Z-204eda: stopped by signal SIGHUP (job exit 143); exit 129']
+
+ALL PASSED: E1-E12
+######## E-tests clean-up: removed 1 test event log (14:22:06), 22 run records + 23 logs (E10 launch failure leaves a log without a record), /tmp/kk_52e; no __pycache__ was created (PYTHONDONTWRITEBYTECODE).
+Final state after the E-tests (14:25 UTC): raw manifest OK; warehouse 0 entries; event logs 13; logs/ empty; lock FREE (kernel probe), lock file
+    "released", no token; /tmp has no kk files; no jobs/ __pycache__; compose / spark-defaults hashes and .env mtime unchanged; Git 8 untracked, 0 staged.

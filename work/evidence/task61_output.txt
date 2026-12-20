@@ -1,0 +1,256 @@
+Task 6.1 evidence: Finance corrections applied by tag + MERGE, dev data, 2026-12-14
+Design approved on 2026-12-14 (ADR-001: corrections applied by tag + MERGE in every orders run); this file is the test record.
+Copied from the harness files in /tmp/kk_61 BEFORE clean-up. Spark INFO/WARN lines omitted; no token values.
+Wall times are dev scale and informational only (targets are measured in the full-scale tests).
+
+A0. V1 ATTEMPT 1: FAILED (unexpected defect in the new code; lake.probe only; lake.kk unchanged)
+[launch] LOCK ACQUIRED run=r20261214T171626Z-5426c6 origin=terminal job=pipeline.py
+[pipeline] run r20261214T171626Z-5426c6: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] run log: back-fill found nothing to add (0 run(s) already final)
+[pipeline] run log: started recorded in lake.probe.pipeline_runs
+[pipeline] reference: all checks passed before writing: {'products': 1200, 'promotions': 74}
+[pipeline] replaced lake.probe.products: 1200 rows, snapshot 3386696857361462112
+[pipeline] replaced lake.probe.promotions: 74 rows, snapshot 778092934110591166
+[pipeline] orders: all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+[pipeline] replaced lake.probe.order_line_exports: 106023 rows, snapshot 2712761672846908244
+[pipeline] replaced lake.probe.order_lines: 101727 rows (uncorrected), snapshot 3021161792715436885
+[launch] RELEASED run=r20261214T171626Z-5426c6: failed (job exit 1); exit 1
+  launcher exit 1; wall time 116 s
+  -- traceback (pipeline frames and cause):
+    File "/home/jovyan/work/jobs/pipeline.py", line 706, in apply_corrections
+    File "/home/jovyan/work/jobs/pipeline.py", line 824, in write_orders
+    File "/home/jovyan/work/jobs/pipeline.py", line 921, in run_stages
+    File "/home/jovyan/work/jobs/pipeline.py", line 957, in main
+    File "/home/jovyan/work/jobs/pipeline.py", line 968, in <module>
+  Caused by: java.lang.AssertionError: assertion failed: No plan for TableReference[product_id#2163, product_name#2164, category#2165, subcategory#2166, brand#2167, list_price_ghs#2168, launched_on#2169, src_file#2170, _run_id#2171] lake.probe.products
+  -- launcher run record, verbatim:
+  {
+   "run_id": "r20261214T171626Z-5426c6",
+   "job": "/home/jovyan/work/jobs/pipeline.py",
+   "args": [
+    "--stage",
+    "all",
+    "--dataset",
+    "dev",
+    "--namespace",
+    "probe"
+   ],
+   "origin": "terminal",
+   "state": "finished",
+   "start_utc": "2026-12-14T17:16:26+00:00",
+   "boot_id": "19c4c487-ae04-4af6-bd75-611eea42d1b0",
+   "launcher_pid": 196495,
+   "launcher_start": 3051756,
+   "log": "/home/jovyan/lake/logs/r20261214T171626Z-5426c6.log",
+   "job_sid": 196503,
+   "job_leader_pid": 196503,
+   "job_leader_start": 3051774,
+   "end_utc": "2026-12-14T17:18:22+00:00",
+   "exit_code": 1,
+   "job_exit_code": 1,
+   "outcome": "failed (job exit 1)"
+  }
+  Fix (approved by the decision owner): the MERGE source is rebuilt from the collected applied rows with an explicit schema.
+  Reset: lake.probe dropped through the launcher before attempt 2:
+  [launch] LOCK ACQUIRED run=r20261214T172404Z-dfb70c origin=terminal job=cleanup_probe.py
+  CLEANUP dropped ['rejected_rows', 'reconciliation_log', 'products', 'order_line_exports', 'pipeline_runs', 'correction_list', 'promotions', 'order_lines'] and namespace lake.probe; namespaces now ['kk']
+  [launch] RELEASED run=r20261214T172404Z-dfb70c: succeeded; exit 0
+
+A. V1 ATTEMPT 2: --stage all into an empty lake.probe
+[launch] LOCK ACQUIRED run=r20261214T172417Z-c2adb8 origin=terminal job=pipeline.py
+[pipeline] run r20261214T172417Z-c2adb8: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] run log: back-filled [('r20261214T171626Z-5426c6', 'failed')] (snapshot 4332159051969499844)
+[pipeline] run log: started recorded in lake.probe.pipeline_runs
+[pipeline] reference: all checks passed before writing: {'products': 1200, 'promotions': 74}
+[pipeline] replaced lake.probe.products: 1200 rows, snapshot 7836433538273019792
+[pipeline] replaced lake.probe.promotions: 74 rows, snapshot 4525992670534440058
+[pipeline] orders: all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+[pipeline] replaced lake.probe.order_line_exports: 106023 rows, snapshot 4345500831745878989
+[pipeline] replaced lake.probe.order_lines: 101727 rows (uncorrected), snapshot 8099592982205835122
+[pipeline] tagged pre_corrections_r20261214T172417Z-c2adb8 = snapshot 8099592982205835122; MERGE applied 28 corrections, snapshot 186009060782046683
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 8337257268611176589
+[pipeline] replaced source IN ('orders', 'corrections') rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 7451998219743862973
+[pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed; MERGE snapshot tagged run_id r20261214T172417Z-c2adb8
+[pipeline] events: all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996)
+[pipeline] replaced lake.probe.events: 2156831 rows, snapshot 1107955084299933661
+[pipeline] replaced source='clickstream' rows of lake.probe.rejected_rows: 8242 rows, snapshot 7362205145296864456
+[pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; raw = correction_list: 35 = 35 OK; correction_list = applied + duplicate + unmatched: 35 = 28 + 2 + 5 OK; raw = events + rejected: 2165073 = 2156831 + 8242 + 0 + 0 OK; snapshot 5074855435817803956
+[pipeline] run log: succeeded recorded with snapshots {'products': 7836433538273019792, 'promotions': 4525992670534440058, 'order_line_exports': 4345500831745878989, 'order_lines': 186009060782046683, 'correction_list': 8337257268611176589, 'rejected_rows': 7362205145296864456, 'events': 1107955084299933661, 'reconciliation_log': 5074855435817803956}
+[launch] RELEASED run=r20261214T172417Z-c2adb8: succeeded; exit 0
+  launcher exit 0; wall time 365 s
+PASS probe events and K1: [('started', 'all'), ('succeeded', 'all')]; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'products', 'promotions', 'reconciliation_log', 'rejected_rows']; every listed snapshot tagged with this run True; corrections_rule recorded True
+PASS probe seven equations: 25 rows, 7 equations, all balanced True; expected figures True
+PASS probe tag and MERGE snapshot: tag pre_corrections_r20261214T172417Z-c2adb8 -> 8099592982205835122 (run r20261214T172417Z-c2adb8, corrected lines 0); MERGE snapshot 186009060782046683: operation overwrite, parent = tag True, run_id r20261214T172417Z-c2adb8; copy-on-write files: partitions changed 1, data files added 1, deleted 1; tags on order_lines 1
+PASS probe awkward rows and corrected lines: match_status {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}; rejected corrections [('duplicate_correction_identical', 'not applied: identical copy of an applied row', 2), ('correction_no_matching_order_line', 'quarantined (Q15): not a discount, reported separately', 5)]; corrected lines 28, corrected_on = raised_on 28, original discount kept at 0.00 28, all app FS2603A 28
+DONE PASS
+AUDIT before = tag pre_corrections_r20261214T172417Z-c2adb8 = snapshot 8099592982205835122; after = current snapshot 186009060782046683
+AUDIT totals: lines 101727 -> 101727; gross 120560199.69 -> 120560199.69; discount 2575744.09 -> 2577953.09 (+2209.00); net 117984455.60 -> 117982246.60 (-2209.00)
+AUDIT FS2603A app: 28 lines, gross 8835.66; discount 0.00 -> 2209.00 (25.0% of gross after); net 8835.66 -> 6626.66
+AUDIT FS2603A web: 29 lines, gross 11926.61; discount 2981.73 -> 2981.73 (25.0% of gross after); net 8944.88 -> 8944.88
+AUDIT FS2603A whatsapp: 5 lines, gross 1677.94; discount 419.50 -> 419.50 (25.0% of gross after); net 1258.44 -> 1258.44
+AUDIT March 2026 delivered: net 3015910.21 -> 3014213.71 (-1696.50)
+AUDIT March 2026 pending: net 942651.45 -> 942651.45 (+0.00)
+AUDIT March 2026 cancelled: net 216674.27 -> 216343.77 (-330.50)
+AUDIT March 2026 returned: net 125038.76 -> 124856.76 (-182.00)
+AUDIT changed lines: 28, months ['2026-03']; first 3 [('KK-1039340', 1, 'returned', '0.00', '115.00'), ('KK-1039373', 1, 'delivered', '0.00', '46.25'), ('KK-1039386', 1, 'delivered', '0.00', '115.00')]
+AUDIT quarantined refunds (never applied): 5 rows, 1136.00 GHS: [('KK-91950602|1|1', '120.00'), ('KK-92266425|1|1', '198.00'), ('KK-94277295|1|1', '100.00'), ('KK-97696443|1|1', '372.00'), ('KK-97820888|1|1', '346.00')]; lines with those order ids: 0
+PASS V3 before/after by time travel: 28 lines changed in 2026-03; discount +2,209.00; net -2,209.00; refunds applied nowhere
+DONE PASS
+
+B. V2 REAL REBUILD: --stage all on lake.kk
+  lake.kk snapshots before the corrections change:
+  SNAP products 8282285262545405656
+  SNAP promotions 3366026157857697439
+  SNAP correction_list 2946314410300610880
+  SNAP events 5522434719117636125
+  SNAP order_line_exports 1511826459757398333
+  SNAP order_lines 8727559257401752641
+  SNAP rejected_rows 8500636167998453890
+[launch] LOCK ACQUIRED run=r20261214T173141Z-37d4dd origin=terminal job=pipeline.py
+[pipeline] run r20261214T173141Z-37d4dd: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] run log: back-fill found nothing to add (14 run(s) already final)
+[pipeline] run log: started recorded in lake.kk.pipeline_runs
+[pipeline] reference: all checks passed before writing: {'products': 1200, 'promotions': 74}
+[pipeline] replaced lake.kk.products: 1200 rows, snapshot 5295710355170210377
+[pipeline] replaced lake.kk.promotions: 74 rows, snapshot 8972273107225966528
+[pipeline] orders: all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+[pipeline] replaced lake.kk.order_line_exports: 106023 rows, snapshot 6549156621939551538
+[pipeline] replaced lake.kk.order_lines: 101727 rows (uncorrected), snapshot 8130679145810283837
+[pipeline] tagged pre_corrections_r20261214T173141Z-37d4dd = snapshot 8130679145810283837; MERGE applied 28 corrections, snapshot 1366342995879246909
+[pipeline] replaced lake.kk.correction_list: 35 rows with match_status, snapshot 6491768547688117260
+[pipeline] replaced source IN ('orders', 'corrections') rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 6045071222171662667
+[pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed; MERGE snapshot tagged run_id r20261214T173141Z-37d4dd
+[pipeline] events: all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996)
+[pipeline] replaced lake.kk.events: 2156831 rows, snapshot 6911968598567527678
+[pipeline] replaced source='clickstream' rows of lake.kk.rejected_rows: 8242 rows, snapshot 2010760311367536283
+[pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; raw = correction_list: 35 = 35 OK; correction_list = applied + duplicate + unmatched: 35 = 28 + 2 + 5 OK; raw = events + rejected: 2165073 = 2156831 + 8242 + 0 + 0 OK; snapshot 802946563811599159
+[pipeline] run log: succeeded recorded with snapshots {'products': 5295710355170210377, 'promotions': 8972273107225966528, 'order_line_exports': 6549156621939551538, 'order_lines': 1366342995879246909, 'correction_list': 6491768547688117260, 'rejected_rows': 2010760311367536283, 'events': 6911968598567527678, 'reconciliation_log': 802946563811599159}
+[launch] RELEASED run=r20261214T173141Z-37d4dd: succeeded; exit 0
+  launcher exit 0; wall time 368 s
+PASS kk events and K1: [('started', 'all'), ('succeeded', 'all')]; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'products', 'promotions', 'reconciliation_log', 'rejected_rows']; every listed snapshot tagged with this run True; corrections_rule recorded True
+PASS kk seven equations: 25 rows, 7 equations, all balanced True; expected figures True
+PASS kk tag and MERGE snapshot: tag pre_corrections_r20261214T173141Z-37d4dd -> 8130679145810283837 (run r20261214T173141Z-37d4dd, corrected lines 0); MERGE snapshot 1366342995879246909: operation overwrite, parent = tag True, run_id r20261214T173141Z-37d4dd; copy-on-write files: partitions changed 1, data files added 1, deleted 1; tags on order_lines 1
+PASS kk awkward rows and corrected lines: match_status {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}; rejected corrections [('duplicate_correction_identical', 'not applied: identical copy of an applied row', 2), ('correction_no_matching_order_line', 'quarantined (Q15): not a discount, reported separately', 5)]; corrected lines 28, corrected_on = raised_on 28, original discount kept at 0.00 28, all app FS2603A 28
+DONE PASS
+
+C. V3 BEFORE / AFTER BY TIME TRAVEL ON lake.kk (the auditor view), V3b SAME RESULT BOTH WAYS, V7 NOTHING ELSE CHANGED
+AUDIT before = tag pre_corrections_r20261214T173141Z-37d4dd = snapshot 8130679145810283837; after = current snapshot 1366342995879246909
+AUDIT totals: lines 101727 -> 101727; gross 120560199.69 -> 120560199.69; discount 2575744.09 -> 2577953.09 (+2209.00); net 117984455.60 -> 117982246.60 (-2209.00)
+AUDIT FS2603A app: 28 lines, gross 8835.66; discount 0.00 -> 2209.00 (25.0% of gross after); net 8835.66 -> 6626.66
+AUDIT FS2603A web: 29 lines, gross 11926.61; discount 2981.73 -> 2981.73 (25.0% of gross after); net 8944.88 -> 8944.88
+AUDIT FS2603A whatsapp: 5 lines, gross 1677.94; discount 419.50 -> 419.50 (25.0% of gross after); net 1258.44 -> 1258.44
+AUDIT March 2026 delivered: net 3015910.21 -> 3014213.71 (-1696.50)
+AUDIT March 2026 pending: net 942651.45 -> 942651.45 (+0.00)
+AUDIT March 2026 cancelled: net 216674.27 -> 216343.77 (-330.50)
+AUDIT March 2026 returned: net 125038.76 -> 124856.76 (-182.00)
+AUDIT changed lines: 28, months ['2026-03']; first 3 [('KK-1039340', 1, 'returned', '0.00', '115.00'), ('KK-1039373', 1, 'delivered', '0.00', '46.25'), ('KK-1039386', 1, 'delivered', '0.00', '115.00')]
+AUDIT quarantined refunds (never applied): 5 rows, 1136.00 GHS: [('KK-91950602|1|1', '120.00'), ('KK-92266425|1|1', '198.00'), ('KK-94277295|1|1', '100.00'), ('KK-97696443|1|1', '372.00'), ('KK-97820888|1|1', '346.00')]; lines with those order ids: 0
+PASS V3 before/after by time travel: 28 lines changed in 2026-03; discount +2,209.00; net -2,209.00; refunds applied nowhere
+DONE PASS
+PASS V3b products probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V3b promotions probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V3b correction_list probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V3b events probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V3b order_line_exports probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V3b order_lines probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V3b rejected_rows probe = kk: built from empty vs rebuilt over existing: 0 + 0 differing rows
+PASS V7 products unchanged by the corrections change: vs before the corrections change: 0 + 0
+PASS V7 promotions unchanged by the corrections change: vs before the corrections change: 0 + 0
+PASS V7 events unchanged by the corrections change: vs before the corrections change: 0 + 0
+PASS V7 order_line_exports unchanged by the corrections change: vs before the corrections change: 0 + 0
+PASS V7 order_lines vs before the corrections change: other columns 0 + 0; whole rows 28 + 28 (the 28 corrected lines)
+PASS V7 correction_list vs before the corrections change: all columns except match_status: 0 + 0
+PASS V7 rejected_rows vs before the corrections change: orders/clickstream rows 0 + 0; corrections rows now 7
+DONE PASS
+
+D. V4 RE-RUN --stage orders, V5 SINGLE STAGES (lake.kk)
+  -- orders
+  [launch] LOCK ACQUIRED run=r20261214T174201Z-1a529d origin=terminal job=pipeline.py
+  [pipeline] tagged pre_corrections_r20261214T174201Z-1a529d = snapshot 7952206899319983952; MERGE applied 28 corrections, snapshot 5422591807890201717
+  [pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed; MERGE snapshot tagged run_id r20261214T174201Z-1a529d
+  [pipeline] reconciliation (read back from committed snapshots): raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; raw = correction_list: 35 = 35 OK; correction_list = applied + duplicate + unmatched: 35 = 28 + 2 + 5 OK; snapshot 4839715276363836929
+  [launch] RELEASED run=r20261214T174201Z-1a529d: succeeded; exit 0
+    launcher exit 0; wall time 137 s
+  -- reference
+  [launch] LOCK ACQUIRED run=r20261214T174419Z-f5ed4d origin=terminal job=pipeline.py
+  [pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; snapshot 2744743322152352041
+  [launch] RELEASED run=r20261214T174419Z-f5ed4d: succeeded; exit 0
+    launcher exit 0; wall time 49 s
+  -- events
+  [launch] LOCK ACQUIRED run=r20261214T174508Z-bb073e origin=terminal job=pipeline.py
+  [pipeline] reconciliation (read back from committed snapshots): raw = events + rejected: 2165073 = 2156831 + 8242 + 0 + 0 OK; snapshot 8639836507215652817
+  [launch] RELEASED run=r20261214T174508Z-bb073e: succeeded; exit 0
+    launcher exit 0; wall time 328 s
+PASS V4 --stage orders: [('started', 'orders'), ('succeeded', 'orders')]; 4 equations balanced True; commits by this run {'correction_list': 1, 'order_line_exports': 1, 'order_lines': 2, 'rejected_rows': 1}
+PASS V5 --stage reference: [('started', 'reference'), ('succeeded', 'reference')]; 2 equations balanced True; commits by this run {'products': 1, 'promotions': 1}
+PASS V5 --stage events: [('started', 'events'), ('succeeded', 'events')]; 1 equations balanced True; commits by this run {'events': 1, 'rejected_rows': 1}
+PASS V4 tags kept and readable: tags ['pre_corrections_r20261214T173141Z-37d4dd', 'pre_corrections_r20261214T174201Z-1a529d']; corrected lines in each tagged version {'pre_corrections_r20261214T173141Z-37d4dd': 0, 'pre_corrections_r20261214T174201Z-1a529d': 0}
+PASS V4/V5 contents correction_list: 35 rows; differing from the V2 rebuild 0 + 0
+PASS V4/V5 contents events: 2,156,831 rows; differing from the V2 rebuild 0 + 0
+PASS V4/V5 contents order_line_exports: 106,023 rows; differing from the V2 rebuild 0 + 0
+PASS V4/V5 contents order_lines: 101,727 rows; differing from the V2 rebuild 0 + 0
+PASS V4/V5 contents products: 1,200 rows; differing from the V2 rebuild 0 + 0
+PASS V4/V5 contents promotions: 74 rows; differing from the V2 rebuild 0 + 0
+PASS V4/V5 contents rejected_rows: 8,249 rows; differing from the V2 rebuild 0 + 0
+DONE PASS
+
+E. V6 STOPS BEFORE ANY WRITE (lake.probe; KK_DATA_ROOT = symlinked copy of dev with Finance file changed)
+  (a) one extra row: KK-1039340 line 1 at 116.00 (conflicts with the existing row); (b) KK-1039340 line 1 set to 99999.00
+  -- a
+  [launch] LOCK ACQUIRED run=r20261214T175039Z-bcdc35 origin=terminal job=pipeline.py
+  [pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+  [pipeline] run log: back-fill found nothing to add (2 run(s) already final)
+  [pipeline] run log: started recorded in lake.probe.pipeline_runs
+  [pipeline] run log: failed recorded (exit 11)
+  [pipeline] STOP (exit 11): correction_list: conflicting duplicates (same order line, different values): 1 row(s), e.g. [{'order_id': 'KK-1039340', 'line_no': 1, 'count': 2}]
+  [launch] RELEASED run=r20261214T175039Z-bcdc35: failed (job exit 11); exit 11
+  -- b
+  [launch] LOCK ACQUIRED run=r20261214T175204Z-d3efa3 origin=terminal job=pipeline.py
+  [pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+  [pipeline] run log: back-fill found nothing to add (3 run(s) already final)
+  [pipeline] run log: started recorded in lake.probe.pipeline_runs
+  [pipeline] run log: failed recorded (exit 11)
+  [pipeline] STOP (exit 11): corrections: a correct discount is below 0 or above the line's gross value: 1 row(s), e.g. [{'order_id': 'KK-1039340', 'line_no': 1, 'line_no_raw': '1', 'correct_discount_ghs_raw': '99999.00', 'correct_discount_ghs': Decimal('99999.00'), 'reason': 'promo discount not recor
+  [launch] RELEASED run=r20261214T175204Z-d3efa3: failed (job exit 11); exit 11
+PASS V6 (a) conflicting duplicate: events [('started', None), ('failed', 11)]; equation rows 0; commits by this run {'products': 0, 'promotions': 0, 'correction_list': 0, 'events': 0, 'order_line_exports': 0, 'order_lines': 0, 'rejected_rows': 0}; tag created 0; message correction_list: conflicting duplicates (same order line, different values): 1 row(s), e.g. [{'order_id': 'KK-1039340', 'line_no': 1, 'count': 2}]
+PASS V6 (b) correction above gross: events [('started', None), ('failed', 11)]; equation rows 0; commits by this run {'products': 0, 'promotions': 0, 'correction_list': 0, 'events': 0, 'order_line_exports': 0, 'order_lines': 0, 'rejected_rows': 0}; tag created 0; message corrections: a correct discount is below 0 or above the line's gross value: 1 row(s), e.g. [{'order_id': 'KK-1039340', 'line_no': 1, 'line_no_raw': '1', 'correc
+DONE PASS
+
+F. CLEAN-UP AND V8 FINAL STATE (17:57 UTC)
+  [launch] LOCK ACQUIRED run=r20261214T175624Z-d90ab8 origin=terminal job=cleanup_probe.py
+  CLEANUP dropped ['rejected_rows', 'reconciliation_log', 'products', 'order_line_exports', 'pipeline_runs', 'correction_list', 'promotions', 'events', 'order_lines'] and namespace lake.probe; namespaces now ['kk']
+  [launch] RELEASED run=r20261214T175624Z-d90ab8: succeeded; exit 0
+  warehouse namespaces now: kk 
+  kept, the 4 real lake.kk runs: 37d4dd (V2 rebuild, event log local-1797269533952), 1a529d (V4, local-1797270144908), f5ed4d (V5 reference, local-1797270282663), bb073e (V5 events, local-1797270332766)
+  kept, the FAILED V1 attempt 1 (complete record, kept on instruction): run files r20261214T171626Z-5426c6 (.json, .log) and event log local-1797268612059
+  removed test event log local-1797268578189
+  removed test event log local-1797268732330
+  removed test event log local-1797268752969
+  removed test event log local-1797269050517
+  removed test event log local-1797269084078
+  removed test event log local-1797269431052
+  removed test event log local-1797269458843
+  removed test event log local-1797269877763
+  removed test event log local-1797269906623
+  removed test event log local-1797269950004
+  removed test event log local-1797270664951
+  removed test event log local-1797270751334
+  removed test event log local-1797270826412
+  removed test event log local-1797270926364
+  removed test event log local-1797270989883
+  event logs now 34 (29 before the corrections change + 4 real runs + 1 failed attempt kept)
+  removed test run files r20261214T172404Z-dfb70c (.json, .log): lake.probe reset, test or clean-up run
+  removed test run files r20261214T172417Z-c2adb8 (.json, .log): lake.probe reset, test or clean-up run
+  removed test run files r20261214T175039Z-bcdc35 (.json, .log): lake.probe reset, test or clean-up run
+  removed test run files r20261214T175204Z-d3efa3 (.json, .log): lake.probe reset, test or clean-up run
+  removed test run files r20261214T175624Z-d90ab8 (.json, .log): lake.probe reset, test or clean-up run
+  run files now: 38 (28 before + 8 for the 4 real runs + 2 for the failed attempt)
+  lock file present, LOCK FREE
+  raw manifest OK: 9226 files; manifest file 2d4a603ce0557fb5
+  __pycache__ under work/jobs: 0
+  /tmp/kk_61 removed: yes; kk items in /tmp: 0
+  docker-compose.yml 3d0aa190f139b290, spark-defaults.conf b03f5f1063422843, .env mtime 2026-12-12 11:40:55 (checked from the host)
+  Git: 0 commits, 0 staged, 8 untracked entries, 0 other changes

@@ -1,0 +1,243 @@
+Task 7.1: promotion_performance stage. Test output, 2026-12-14. Plan approved on 2026-12-14 (ADR-003).
+Code: work/jobs/pipeline.py (write_promotion_performance, PROMO_RULES), kk/schemas.py (CURATED promotion_performance), kk/config.py (NON_PROMOTION_CODES, BASELINE_*).
+Spark INFO/WARN lines removed; nothing else edited.
+
+== Baselines before the promotion stage (lake.kk snapshot IDs)
+SNAP products 3406587039890638052
+SNAP promotions 8684872605715213273
+SNAP correction_list 1890164718050779307
+SNAP events 7220445998597775008
+SNAP order_line_exports 1542479344794349330
+SNAP order_lines 5422591807890201717
+SNAP rejected_rows 4236071437060678111
+spark-events 35 entries, logs 38 files
+
+== V1 attempt 1: FAILED (defect in the code under test). Stopped and reported; fix approved by the decision owner.
+[launch] LOCK ACQUIRED run=r20261214T181230Z-06409d origin=terminal job=pipeline.py
+[launch] job session 221476 (leader pid 221476); log /home/jovyan/lake/logs/r20261214T181230Z-06409d.log; record /home/jovyan/lake/logs/r20261214T181230Z-06409d.json
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] replaced lake.probe.products: 1200 rows, snapshot 6834031149956136580
+[pipeline] replaced lake.probe.promotions: 74 rows, snapshot 801412141843625096
+[pipeline] replaced lake.probe.order_line_exports: 106023 rows, snapshot 8240020659661028962
+[pipeline] replaced lake.probe.order_lines: 101727 rows (uncorrected), snapshot 4123617130690261426
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 4605182123296321973
+[pipeline] replaced source IN ('orders', 'corrections') rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 6452017153232914874
+[pipeline] replaced lake.probe.events: 2156831 rows, snapshot 3329181633802450555
+[pipeline] replaced source='clickstream' rows of lake.probe.rejected_rows: 8242 rows, snapshot 8571548770216120810
+{"ts": "2026-12-14 18:18:22.087", "level": "ERROR", "logger": "DataFrameQueryContextLogger", "msg": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `lift_net_ghs` cannot be resolved. Did you mean one of the following? [`lift_net`, `lift_net_pct`, `base_net_ghs`, `promo_net_ghs`, `window_net_ghs`]. SQLSTATE: 42703", "context": {"file": "/home/jovyan/work/job
+  File "/home/jovyan/work/jobs/pipeline.py", line 1137, in <module>
+  File "/home/jovyan/work/jobs/pipeline.py", line 1126, in main
+  File "/home/jovyan/work/jobs/pipeline.py", line 1092, in run_stages
+  File "/home/jovyan/work/jobs/pipeline.py", line 1026, in write_promotion_performance
+    out = out.select(*[F.col(c).cast(t) if t != "array<date>" else F.col(c) for c, t in schemas.CURATED["promotion_performance"]]).cache()
+pyspark.errors.exceptions.captured.AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `lift_net_ghs` cannot be resolved. Did you mean one of the following? [`lift_net`, `lift_net_pct`, `base_net_ghs`, `promo_net_ghs`, `window_net_ghs`]. SQLSTATE: 42703;
+[launch] RELEASED run=r20261214T181230Z-06409d: failed (job exit 1); exit 1
+  launcher exit 1; wall time 354 s
+STATE probe tables ['correction_list', 'events', 'order_line_exports', 'order_lines', 'pipeline_runs', 'products', 'promotions', 'reconciliation_log', 'rejected_rows']
+STATE probe pipeline_runs [('5426c6', 'failed'), ('06409d', 'started')]
+STATE kk promotion_performance exists False
+lake.kk: all 7 snapshot IDs equal to the baseline above (checked)
+
+== Fix: lift helper names money lifts lift_<name>_ghs, matching the declared layout; static check: all 53 declared columns produced
+
+== Reset of lake.probe (launcher)
+[launch] LOCK ACQUIRED run=r20261214T182021Z-af8165 origin=terminal job=cleanup_probe.py
+[launch] job session 225841 (leader pid 225841); log /home/jovyan/lake/logs/r20261214T182021Z-af8165.log; record /home/jovyan/lake/logs/r20261214T182021Z-af8165.json
+CLEANUP dropped ['rejected_rows', 'reconciliation_log', 'products', 'order_line_exports', 'pipeline_runs', 'correction_list', 'promotions', 'events', 'order_lines'] and namespace lake.probe; namespaces now ['kk']
+[launch] RELEASED run=r20261214T182021Z-af8165: succeeded; exit 0
+
+== V1 attempt 2: --stage all into empty lake.probe
+[launch] LOCK ACQUIRED run=r20261214T182043Z-862116 origin=terminal job=pipeline.py
+[launch] job session 226063 (leader pid 226063); log /home/jovyan/lake/logs/r20261214T182043Z-862116.log; record /home/jovyan/lake/logs/r20261214T182043Z-862116.json
+[pipeline] run r20261214T182043Z-862116: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] run log: back-filled [('r20261214T171626Z-5426c6', 'failed'), ('r20261214T181230Z-06409d', 'failed')] (snapshot 8045363328631793295)
+[pipeline] run log: started recorded in lake.probe.pipeline_runs
+[pipeline] reference: all checks passed before writing: {'products': 1200, 'promotions': 74}
+[pipeline] replaced lake.probe.products: 1200 rows, snapshot 7777188551626112813
+[pipeline] replaced lake.probe.promotions: 74 rows, snapshot 5559073232248116481
+[pipeline] orders: all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+[pipeline] replaced lake.probe.order_line_exports: 106023 rows, snapshot 4170713210389259861
+[pipeline] replaced lake.probe.order_lines: 101727 rows (uncorrected), snapshot 7852741714646741080
+[pipeline] tagged pre_corrections_r20261214T182043Z-862116 = snapshot 7852741714646741080; MERGE applied 28 corrections, snapshot 1398719614416221183
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 2576355515409879248
+[pipeline] replaced source IN ('orders', 'corrections') rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 4391122295822768265
+[pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed; MERGE snapshot tagged run_id r20261214T182043Z-862116
+[pipeline] events: all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996)
+[pipeline] replaced lake.probe.events: 2156831 rows, snapshot 5074426068949709844
+[pipeline] replaced source='clickstream' rows of lake.probe.rejected_rows: 8242 rows, snapshot 432089626948232088
+[pipeline] promotion_performance: all checks passed before writing: 74 promotions; coded lines 6427 = attributed 6204 + outside window or scope 0 + not a calendar promotion 223; promotion net 7595703.67; baseline quality {'full': 74}
+[pipeline] replaced lake.probe.promotion_performance: 74 rows, snapshot 4973363751718277562
+[pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; raw = correction_list: 35 = 35 OK; correction_list = applied + duplicate + unmatched: 35 = 28 + 2 + 5 OK;
+[pipeline] run log: succeeded recorded with snapshots {'products': 7777188551626112813, 'promotions': 5559073232248116481, 'order_line_exports': 4170713210389259861, 'order_lines': 1398719614416221183, 'correction_list': 2576355515409879248, 'rejected_rows': 432089626948232088, 'events': 5074426068949709844, 'promotion_performance': 4973363751718277562, 'reconciliation_log': 5954966788112685750}
+[launch] RELEASED run=r20261214T182043Z-862116: succeeded; exit 0
+  launcher exit 0; wall time 471 s
+  stage reference: 14.4 s
+  stage orders: 114.7 s
+  stage events: 261.6 s
+  stage promotion_performance: 21.1 s
+  [first check run, harness bug] the equation filter also picked up the reference equation 'raw = promotions + rejected' (same source):
+    PASS probe events and K1: [('started', 'all'), ('succeeded', 'all')]; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'products', 'promotion_performance', 'promotions', 'reconciliation_log', 'rejected_rows']; all tagged with this run True; promotion rules in run log True
+    FAIL probe nine equations: 9 equations, all balanced True; promotion equations as expected False
+    PASS probe lineage: input snapshots on the promotion_performance snapshot = this run's final snapshots of promotions, events, order_lines: True
+    PASS probe rows, baseline dates and labels: 74 rows; baseline quality {'full': 74}; every date same weekday, within 8 weeks, in the data, never a promotion day or 12-13 Jul 2025; lift only with 4 days (C7-1); Q13/Q16/Q17 labelled WORKING ASSUMPTION; problems []
+    DONE FAIL
+  [after correcting the test filter; the stored rows were inspected first]
+PASS probe events and K1: [('started', 'all'), ('succeeded', 'all')]; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'products', 'promotion_performance', 'promotions', 'reconciliation_log', 'rejected_rows']; all tagged with this run True; promotion rules in run log True
+PASS probe nine equations: 9 equations, all balanced True; promotion equations as expected True
+PASS probe lineage: input snapshots on the promotion_performance snapshot = this run's final snapshots of promotions, events, order_lines: True
+PASS probe rows, baseline dates and labels: 74 rows; baseline quality {'full': 74}; every date same weekday, within 8 weeks, in the data, never a promotion day or 12-13 Jul 2025; lift only with 4 days (C7-1); Q13/Q16/Q17 labelled WORKING ASSUMPTION; problems []
+DONE PASS
+
+== V2: --stage all on lake.kk (real rebuild, timed)
+[launch] LOCK ACQUIRED run=r20261214T183020Z-750731 origin=terminal job=pipeline.py
+[launch] job session 232052 (leader pid 232052); log /home/jovyan/lake/logs/r20261214T183020Z-750731.log; record /home/jovyan/lake/logs/r20261214T183020Z-750731.json
+[pipeline] run r20261214T183020Z-750731: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] run log: back-fill found nothing to add (18 run(s) already final)
+[pipeline] run log: started recorded in lake.kk.pipeline_runs
+[pipeline] reference: all checks passed before writing: {'products': 1200, 'promotions': 74}
+[pipeline] replaced lake.kk.products: 1200 rows, snapshot 9131900654694333155
+[pipeline] replaced lake.kk.promotions: 74 rows, snapshot 9155509238838264588
+[pipeline] orders: all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0; corrections: list 35 = applied 28 + duplicate 2 + unmatched 5, discount to move 2209.00
+[pipeline] replaced lake.kk.order_line_exports: 106023 rows, snapshot 9141025471270561907
+[pipeline] replaced lake.kk.order_lines: 101727 rows (uncorrected), snapshot 4952575053571831325
+[pipeline] tagged pre_corrections_r20261214T183020Z-750731 = snapshot 4952575053571831325; MERGE applied 28 corrections, snapshot 8782330806584841897
+[pipeline] replaced lake.kk.correction_list: 35 rows with match_status, snapshot 226873927985008475
+[pipeline] replaced source IN ('orders', 'corrections') rows of lake.kk.rejected_rows: 0 + 7 rows, snapshot 4246295279633564644
+[pipeline] corrections: read-back checks passed: rows unchanged, corrected lines = applied, uncorrected before, discount moved, net moved, tag = uncorrected snapshot, lines changed, other columns changed; MERGE snapshot tagged run_id r20261214T183020Z-750731
+[pipeline] events: all checks passed before writing: raw 2165073 {'legacy': 713521, 'new': 1451552} = events 2156831 + rejected 8242 {'duplicate_event_identical': 8242}; events without category 134996 (of which product_id null 134996)
+[pipeline] replaced lake.kk.events: 2156831 rows, snapshot 2499370402057731637
+[pipeline] replaced source='clickstream' rows of lake.kk.rejected_rows: 8242 rows, snapshot 6005930401800646012
+[pipeline] promotion_performance: all checks passed before writing: 74 promotions; coded lines 6427 = attributed 6204 + outside window or scope 0 + not a calendar promotion 223; promotion net 7595703.67; baseline quality {'full': 74}
+[pipeline] replaced lake.kk.promotion_performance: 74 rows, snapshot 3964276744967053501
+[pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; raw = correction_list: 35 = 35 OK; correction_list = applied + duplicate + unmatched: 35 = 28 + 2 + 5 OK;
+[pipeline] run log: succeeded recorded with snapshots {'products': 9131900654694333155, 'promotions': 9155509238838264588, 'order_line_exports': 9141025471270561907, 'order_lines': 8782330806584841897, 'correction_list': 226873927985008475, 'rejected_rows': 6005930401800646012, 'events': 2499370402057731637, 'promotion_performance': 3964276744967053501, 'reconciliation_log': 7351227507605140015}
+[launch] RELEASED run=r20261214T183020Z-750731: succeeded; exit 0
+  launcher exit 0; wall time 313 s
+  stage reference: 9.8 s
+  stage orders: 64.6 s
+  stage events: 174.7 s
+  stage promotion_performance: 17.5 s
+PASS kk events and K1: [('started', 'all'), ('succeeded', 'all')]; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'products', 'promotion_performance', 'promotions', 'reconciliation_log', 'rejected_rows']; all tagged with this run True; promotion rules in run log True
+PASS kk nine equations: 9 equations, all balanced True; promotion equations as expected True
+PASS kk lineage: input snapshots on the promotion_performance snapshot = this run's final snapshots of promotions, events, order_lines: True
+PASS kk rows, baseline dates and labels: 74 rows; baseline quality {'full': 74}; every date same weekday, within 8 weeks, in the data, never a promotion day or 12-13 Jul 2025; lift only with 4 days (C7-1); Q13/Q16/Q17 labelled WORKING ASSUMPTION; problems []
+DONE PASS
+
+== V3: independent recomputation (plain DataFrame filters and Python date logic; no pipeline code)
+PASS V3 independent recomputation FS2410A: 26 metrics compared; baseline ['2024-10-21', '2024-10-28', '2024-11-04', '2024-11-11']; promo net 8071.65; window net 9145.59 vs baseline 574.22; differences {}
+PASS V3 independent recomputation FS2603A: 26 metrics compared; baseline ['2026-03-10', '2026-03-24', '2026-03-03', '2026-03-31']; promo net 16829.98; window net 22420.73 vs baseline 2162.89; differences {}
+PASS V3 independent recomputation BLACKFRI25: 26 metrics compared; baseline ['2025-12-05', '2025-11-14', '2025-12-12', '2025-11-07']; promo net 264209.77; window net 316900.42 vs baseline 136249.23; differences {}
+DONE PASS
+
+== V4 totals reconcile; V5 rules applied
+PASS V4 totals reconcile: promotion net 7595703.67 (delivered 5903872.72); status columns sum 7595703.67; hero 3450605.39 + non-hero 4145098.28; eligible uncoded 1383144.96 (of which lines with another code, e.g. FREEGIFT: 0.00); window net 8978848.63 = promotion + uncoded; promotion lines 6204; discount cost 2577953.09
+PASS V5 rules applied: coded lines in window by corrected time 6204 vs recorded app time 5485 (clock correction used); FS2603A discount 5610.23 = 2,981.73 web + 419.50 WhatsApp + 2,209.00 corrected app; FREEGIFT lines 223 not attributed; 9955 search events in category windows have no category, so they are never counted
+DONE PASS
+
+== V3b lake.probe (built from empty) = lake.kk (rebuilt over existing); V7 other tables unchanged by the promotion stage
+PASS V3b products probe = kk: 1,200 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b promotions probe = kk: 74 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b correction_list probe = kk: 35 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b events probe = kk: 2,156,831 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b order_line_exports probe = kk: 106,023 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b order_lines probe = kk: 101,727 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b rejected_rows probe = kk: 8,249 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V3b promotion_performance probe = kk: 74 rows; built from empty vs rebuilt over existing: 0 + 0
+PASS V7 products unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+PASS V7 promotions unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+PASS V7 correction_list unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+PASS V7 events unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+PASS V7 order_line_exports unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+PASS V7 order_lines unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+PASS V7 rejected_rows unchanged by the promotion stage: vs before the promotion stage: 0 + 0
+DONE PASS
+
+== V6: --stage promotion_performance alone on lake.kk
+[launch] LOCK ACQUIRED run=r20261214T183913Z-281e6c origin=terminal job=pipeline.py
+[launch] job session 238351 (leader pid 238351); log /home/jovyan/lake/logs/r20261214T183913Z-281e6c.log; record /home/jovyan/lake/logs/r20261214T183913Z-281e6c.json
+[pipeline] run r20261214T183913Z-281e6c: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] run log: back-fill found nothing to add (19 run(s) already final)
+[pipeline] run log: started recorded in lake.kk.pipeline_runs
+[pipeline] promotion_performance: all checks passed before writing: 74 promotions; coded lines 6427 = attributed 6204 + outside window or scope 0 + not a calendar promotion 223; promotion net 7595703.67; baseline quality {'full': 74}
+[pipeline] replaced lake.kk.promotion_performance: 74 rows, snapshot 1328413544854075112
+[pipeline] reconciliation (read back from committed snapshots): promotions = promotion_performance: 74 = 74 OK; coded order lines = attributed + outside window or scope + not a calendar promotion: 6427 = 6204 + 0 + 223 OK; snapshot 1229149008222134276
+[pipeline] run log: succeeded recorded with snapshots {'promotion_performance': 1328413544854075112, 'reconciliation_log': 1229149008222134276}
+[launch] RELEASED run=r20261214T183913Z-281e6c: succeeded; exit 0
+  launcher exit 0; wall time 94 s
+  stage promotion_performance: 45.5 s
+PASS V6 --stage promotion_performance alone (re-run): [('started', 'promotion_performance'), ('succeeded', 'promotion_performance')]; 2 equations balanced True; commits by this run {'promotion_performance': 1}; contents vs the V2 rebuild 0 + 0; reads the current lake.kk inputs True
+DONE PASS
+
+== V8: stops (damaged /tmp symlink copies via KK_DATA_ROOT; run in lake.probe)
+  (a) extra promotion ZZOVERLAP, Fashion, 2024-10-07 21:00-23:00, overlapping FS2410A
+  (b) order KK-1000326 line 1 (FS2410A) relabelled ZZUNKNOWN in orders/export_date=2024-11-02/part-00000.parquet
+  [harness note] the first V8 attempt never started: its wait loop matched its own command line; that loop (PID verified) was stopped before any run
+  -- (a)
+[launch] LOCK ACQUIRED run=r20261214T184538Z-0b1f29 origin=terminal job=pipeline.py
+[launch] job session 240819 (leader pid 240819); log /home/jovyan/lake/logs/r20261214T184538Z-0b1f29.log; record /home/jovyan/lake/logs/r20261214T184538Z-0b1f29.json
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] STOP (exit 11): promotion_performance: promotions overlap in time and scope: 1 row(s), e.g. [{'first': 'FS2410A', 'second': 'ZZOVERLAP'}]
+[launch] RELEASED run=r20261214T184538Z-0b1f29: failed (job exit 11); exit 11
+  -- (b)
+[launch] LOCK ACQUIRED run=r20261214T185013Z-6e9419 origin=terminal job=pipeline.py
+[launch] job session 244128 (leader pid 244128); log /home/jovyan/lake/logs/r20261214T185013Z-6e9419.log; record /home/jovyan/lake/logs/r20261214T185013Z-6e9419.json
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] STOP (exit 11): promotion_performance: order lines carry a code that is neither a calendar promotion nor a known non-promotion code: 1 row(s), e.g. [{'promo_code': 'ZZUNKNOWN', 'lines': 1}]
+[launch] RELEASED run=r20261214T185013Z-6e9419: failed (job exit 11); exit 11
+PASS V8 (a) overlapping promotion in the calendar: events [('started', None), ('failed', 11)]; equation rows 0; commits by this run {'products': 1, 'promotions': 1, 'correction_list': 1, 'events': 1, 'order_line_exports': 1, 'order_lines': 2, 'rejected_rows': 2, 'promotion_performance': 0} (earlier stages commit as designed; promotion_performance 0); message promotion_performance: promotions overlap in time and scope: 1 row(s), e.g. [{'first': 'FS2410A', 'second': 'ZZOVERLAP'}]
+PASS V8 (b) unknown promotion code on an order line: events [('started', None), ('failed', 11)]; equation rows 0; commits by this run {'products': 1, 'promotions': 1, 'correction_list': 1, 'events': 1, 'order_line_exports': 1, 'order_lines': 2, 'rejected_rows': 2, 'promotion_performance': 0} (earlier stages commit as designed; promotion_performance 0); message promotion_performance: order lines carry a code that is neither a calendar promotion nor a known non-promotion code: 1 row(s), e.g. [{'promo_code': 'ZZUNKNOWN', 'lines': 
+DONE PASS
+
+== What the table says (read-only, lake.kk, dev scale). Revenue lift is NOT profit: no product cost data.
+totals
+  {'promos': 74, 'promo_net': Decimal('7595703.67'), 'promo_delivered': Decimal('5903872.72'), 'discount_cost': Decimal('2577953.09'), 'window_net': Decimal('8978848.63'), 'base_net': Decimal('691384.36'), 'lift_net': Decimal('8287464.46'), 'window_deliv': Decimal('6863614.70'), 'base_deliv': Decimal('534009.31'), 'lift_deliv': Decimal('6329605.54'), 'views': 110127, 'base_views': Decimal('9826.50'), 'purch': 7325, 'base_purch': Decimal('604.00'), 'lift_deliv_gt_discount': 62, 'pos_lift': 73}
+by scope/category
+  {'scope': 'all', 'scope_category': None, 'n': 2, 'disc': Decimal('179197.72'), 'lift_deliv': Decimal('140618.31'), 'avg_lift_pct': Decimal('132.6'), 'avg_orders_pct': Decimal('88.8'), 'min_pct': Decimal('-22.95'), 'max_pct': Decimal('137.92')}
+  {'scope': 'category', 'scope_category': 'Appliances', 'n': 18, 'disc': Decimal('1875200.99'), 'lift_deliv': Decimal('4855127.97'), 'avg_lift_pct': Decimal('15618.3'), 'avg_orders_pct': Decimal('3387.6'), 'min_pct': Decimal('311.27'), 'max_pct': Decimal('266628.70')}
+  {'scope': 'category', 'scope_category': 'Fashion', 'n': 18, 'disc': Decimal('119660.56'), 'lift_deliv': Decimal('416959.02'), 'avg_lift_pct': Decimal('1627.1'), 'avg_orders_pct': Decimal('1243.6'), 'min_pct': Decimal('311.94'), 'max_pct': Decimal('7391.88')}
+  {'scope': 'category', 'scope_category': 'Groceries', 'n': 23, 'disc': Decimal('40749.63'), 'lift_deliv': Decimal('110292.58'), 'avg_lift_pct': Decimal('2918.3'), 'avg_orders_pct': Decimal('1890.3'), 'min_pct': Decimal('211.07'), 'max_pct': Decimal('11505.45')}
+  {'scope': 'category', 'scope_category': 'Phones and Accessories', 'n': 13, 'disc': Decimal('363144.19'), 'lift_deliv': Decimal('806607.66'), 'avg_lift_pct': Decimal('1494.7'), 'avg_orders_pct': Decimal('1058.4'), 'min_pct': Decimal('-61.28'), 'max_pct': Decimal('4745.33')}
+by discount
+  {'discount_pct': Decimal('10.00'), 'n': 11, 'disc': Decimal('141494.01'), 'lift_deliv': Decimal('1035114.28'), 'avg_pct': Decimal('5381.5')}
+  {'discount_pct': Decimal('15.00'), 'n': 13, 'disc': Decimal('196883.34'), 'lift_deliv': Decimal('1023673.39'), 'avg_pct': Decimal('24228.2')}
+  {'discount_pct': Decimal('20.00'), 'n': 15, 'disc': Decimal('574971.45'), 'lift_deliv': Decimal('1560429.37'), 'avg_pct': Decimal('2133.8')}
+  {'discount_pct': Decimal('25.00'), 'n': 13, 'disc': Decimal('121218.22'), 'lift_deliv': Decimal('323282.62'), 'avg_pct': Decimal('2023.9')}
+  {'discount_pct': Decimal('30.00'), 'n': 9, 'disc': Decimal('273622.66'), 'lift_deliv': Decimal('521600.78'), 'avg_pct': Decimal('2782.2')}
+  {'discount_pct': Decimal('40.00'), 'n': 13, 'disc': Decimal('1269763.41'), 'lift_deliv': Decimal('1865505.10'), 'avg_pct': Decimal('11122.0')}
+black friday
+  {'promo_code': 'BLACKFRI24', 'window_hours': 24, 'promo_net_ghs': Decimal('452576.35'), 'promo_discount_ghs': Decimal('113144.53'), 'window_net_delivered_ghs': Decimal('85411.58'), 'base_net_delivered_ghs': Decimal('110855.74'), 'lift_net_delivered_ghs': Decimal('-25444.16'), 'lift_net_delivered_pct': Decimal('-22.95'), 'baseline_dates': [datetime.date(2024, 11, 15), datetime.date(2024, 11, 22), datetime.date(2024, 12, 6), datetime.date(2024, 12, 13)]}
+  {'promo_code': 'BLACKFRI25', 'window_hours': 24, 'promo_net_ghs': Decimal('264209.77'), 'promo_discount_ghs': Decimal('66053.19'), 'window_net_delivered_ghs': Decimal('286464.09'), 'base_net_delivered_ghs': Decimal('120401.63'), 'lift_net_delivered_ghs': Decimal('166062.47'), 'lift_net_delivered_pct': Decimal('137.92'), 'baseline_dates': [datetime.date(2025, 11, 7), datetime.date(2025, 11, 14), datetime.date(2025, 12, 5), datetime.date(2025, 12, 12)]}
+baseline side
+  {'both_sides': 72, 'after_only': 2, 'before_only': 0, 'max_days_away': 35}
+snapshot
+  {'snapshot_id': 3964276744967053501, 'run': 'r20261214T183020Z-750731'}
+  {'snapshot_id': 1328413544854075112, 'run': 'r20261214T183913Z-281e6c'}
+
+== V9: clean-up and safety (2026-12-14 18:58-19:02)
+cleanup launcher exit 0
+[launch] LOCK ACQUIRED run=r20261214T185840Z-616038 origin=terminal job=cleanup_probe.py
+CLEANUP dropped ['rejected_rows', 'reconciliation_log', 'products', 'order_line_exports', 'pipeline_runs', 'correction_list', 'promotions', 'events', 'promotion_performance', 'order_lines'] and namespace lake.probe; namespaces now ['kk']
+[launch] RELEASED run=r20261214T185840Z-616038: succeeded; exit 0
+removed 10 test run files (V1 attempt 2, the probe reset, V8 a and b, and this clean-up run)
+removed 17 test event logs (all named kk-t71-* or a probe/test pipeline run, each identified by its spark.app.name before removal)
+logs now 44 files (baseline 38 + 6 kept); spark-events now 38 (baseline 35 + 3 kept)
+kept: r20261214T181230Z-06409d (failed V1 attempt 1), r20261214T183020Z-750731 (V2, lake.kk), r20261214T183913Z-281e6c (V6, lake.kk): run record, log and event log each
+damaged /tmp copies and /tmp/kk_71 removed (this file copied out first)
+raw manifest OK (9226 files; 2d4a603ce0557fb5); file count 9226
+warehouse namespaces: kk only; lock free; lock file kept
+docker-compose.yml 3d0aa190f139b290; spark-defaults.conf b03f5f1063422843; .env mtime 2026-12-12 11:40:55 (all unchanged)
+work/jobs/kk/__pycache__ removed (created by a local import check during this task)
+Git: 0 commits, 0 staged; everything untracked as before
+
+== Follow-up read (lake.kk, read-only, 19:04): why BLACKFRI24 delivered lift is negative
+BLACKFRI24: 209 coded lines, promo net 452,576.35 = delivered 71,382.32 + pending 376,862.11 + cancelled 4,331.92 + returned 0.00
+  all statuses: window net 491,345.27 vs baseline 211,181.41 -> lift +280,163.86 (+132.67 %)
+  delivered only (Q13 headline): window 85,411.58 vs baseline 110,855.74 -> lift -25,444.16 (-22.95 %)
+order_lines on 2024-11-29 (whole day): delivered 70 / 85,411.58; pending 177 / 401,601.77; cancelled 4 / 4,331.92
+  comparison: 2024-11-22 has 0 pending of 85 lines; 2024-12-06 has 0 pending of 200 lines
+BLACKFRI25: pending 0.00; delivered lift +166,062.47 (+137.92 %)
+=> consistent with F-12: November 2024 was exported on 2024-12-02 (orders/export_date=2024-12-02), 3 days after the sale, and never re-exported; November 2025 was re-exported (F-02), hence 0 pending for BLACKFRI25. Final outcome of these lines unknown (Q13, Finance)
+Category flash sales: median baseline in-scope net 1,402.42 for the 2-hour window; median lift_net_pct 1,828.06 %; 2 baselines below 100.00 -> percentage lifts are unstable on small bases; absolute lift is the figure to read

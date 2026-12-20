@@ -1,0 +1,98 @@
+Task 5.5 evidence: lake.kk.order_line_exports and lake.kk.order_lines (uncorrected), dev data, 2026-12-14
+Design and test plan approved on 2026-12-14 with exact stop rules for copy conflicts, backward statuses and customer-ID formats; this file is the test record.
+Copied from the harness files in /tmp/kk_55 BEFORE clean-up. Spark INFO/WARN lines omitted; no token values.
+
+A. V1 builder checks on tiny edited copies in /tmp (read-only Spark)
+  First attempt: 12 PASS, 1 FAIL. The failure was in my test, not the pipeline: the good fixture has 1 + 8 + 2 = 11 rows,
+  but I wrote 12 / 11 / 10 as the expected figures. The pipeline reported 11 = 10 + 1 rejected, and 10 = 9 + 1 superseded, which is correct.
+  first attempt: FAIL V1 equations and reject: raw 11 = exports 10 + rejected [('B1|1', 'customer_id_unparseable')]; exports 10 = lines 9 + superseded 1
+  Expected figures corrected to 11 / 10 / 9; V1 re-run in full:
+PASS V1 stop changed: StageStop 11: orders: a later copy changes more than status (customer_id, product_id, quantity, unit_price_ghs, discount_ghs, promo_code, order_ts, channel, city): 1 row(s), e.g. [{'order_id': 'A', 'line_no': 1, 'variants': 2}]
+PASS V1 stop same_time: StageStop 11: orders: two copies of the same order line share an exported_at (C1): latest copy undecidable: 1 row(s), e.g. [{'order_id': 'A', 'line_no': 1, 'exported_at': datetime.datetime(2025, 10, 2, 2, 15), 'count': 2}]
+PASS V1 stop backward: StageStop 11: orders: status changed other than pending -> delivered/cancelled/returned: 1 row(s), e.g. [{'order_id': 'A', 'line_no': 1, 'prev': 'delivered', 'status': 'pending', 'exported_at': datetime.datetime(2025, 11, 2, 2, 15)}]
+PASS V1 stop r4_gap: StageStop 11: orders: customer_id format does not fit the export date (R-4): [('orders/export_date=2025-07-15/part-00000.parquet', 'string', 'dated in the gap between the number and text formats')]
+PASS V1 stop r4_mismatch: StageStop 11: orders: customer_id format does not fit the export date (R-4): [('orders/export_date=2025-09-02/part-00000.parquet', 'int64', 'number format dated after 2025-07-02')]
+PASS V1 stop g1: StageStop 11: orders: 1 app line(s) inside a clock-boundary guard hour (C2), e.g. [{'order_id': 'A', 'line_no': 1, 'order_ts': datetime.datetime(2025, 3, 1, 0, 30), 'src_file': 'orders/export_date=2025-10-02/part-00000.parquet'}]
+PASS V1 stop g2: StageStop 11: orders: 1 app line(s) inside a clock-boundary guard hour (C2), e.g. [{'order_id': 'A', 'line_no': 1, 'order_ts': datetime.datetime(2026, 5, 1, 0, 30), 'src_file': 'orders/export_date=2025-10-02/part-00000.parquet'}]
+PASS V1 equations and reject: raw 11 = exports 10 + rejected [('B1|1', 'customer_id_unparseable')]; exports 10 = lines 9 + superseded 1
+PASS V1 latest copy wins (different lines share exported_at: allowed): S1 pending->delivered copies 2 from orders/export_date=2025-11-02/part-00000.parquet
+PASS V1 clock rule and edges: {'D1': ('2025-03-01 00:00:00', True), 'D2': ('2026-05-01 01:00:00', False), 'D3': ('2025-03-01 00:30:00', False), 'D4': ('2025-05-31 23:07:00', True), 'D5': ('2024-06-01 00:07:00', False), 'S1': ('2025-09-10 12:00:00', False)}
+PASS V1 customer_id both formats; money uncorrected: N1 100001->100001; S1 C0100001->100001; gross 10.00 discount 1.00 (original 1.00) net 9.00 corrected False
+PASS V1 clock off: G1 line passes, nothing corrected: {'clock_corrected': False, 'utc': '2025-03-01 00:30:00'}
+V1 PASS
+
+B. V2 REAL BUILD
+[launch] LOCK ACQUIRED run=r20261214T153606Z-372eeb origin=terminal job=pipeline.py
+[launch] job session 160688 (leader pid 160688); log /home/jovyan/lake/logs/r20261214T153606Z-372eeb.log; record /home/jovyan/lake/logs/r20261214T153606Z-372eeb.json
+[pipeline] run r20261214T153606Z-372eeb: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0
+[pipeline] replaced lake.kk.order_line_exports: 106023 rows, snapshot 704699416255285639
+[pipeline] replaced lake.kk.order_lines: 101727 rows, snapshot 2247901436964602362
+[pipeline] replaced source='orders' rows of lake.kk.rejected_rows: 0 rows, snapshot 8675181020215994842
+[pipeline] PIPELINE RESULT {"stage": "orders", "run_id": "r20261214T153606Z-372eeb", "namespace": "kk", "raw_rows": 106023, "files": 25, "exports": 106023, "order_lines": 101727, "superseded": 4296, "rejected": {}, "clock_corrected_copies": 27286, "lines_without_category": 0, "snapshots": {"order_line_exports": 704699416255285639, "order_lines": 2247901436964602362, "rejected_rows": 8675181020215994842}, "kk.products_snapshot_id": 7673136796654408618, "kk.catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1", "kk.clock_correction": "on", "kk.clock_window": "[2025-03-01 00:00:00, 2026-05-01 00:00:00) app -1h"}
+[launch] RELEASED run=r20261214T153606Z-372eeb: succeeded; exit 0
+  launcher exit 0; wall time 74 s
+
+C. V2-V6 VERIFICATION (read-only; independent pyarrow recount)
+PASS V2 counts and equations: raw 106023 = exports 106023 + rejected 0; exports 106023 = lines 101727 + superseded 4296
+PASS V2 schema order_line_exports: 19 columns as declared; partition ['order_ts_utc_month']
+PASS V2 schema order_lines: 27 columns as declared; partition ['order_ts_utc_month']
+PASS V3 copies per export (pyarrow recount): 25 exports agree; 2026-01-05: 4296
+PASS V3 latest copy and status changes: export_copies=2: 4296 all from ['orders/export_date=2026-01-05/part-00000.parquet']; changes lake {'pending->delivered': 511, 'pending->cancelled': 33, 'pending->returned': 19} = independent {'pending->delivered': 511, 'pending->cancelled': 33, 'pending->returned': 19}
+PASS V4 net value (X3): lake 117984455.60 = independent 117984455.60 (X3 117984455.60); gross 120560199.69
+PASS V4 customer_id: null customer_id 0; customers in both formats lake 3328 = independent 3328
+PASS V4 clock correction: corrected copies lake 27286 = independent 27286; app orders 14524 = independent 14524 (F-08 14,524); month moves 23 lines / 13 orders / 24302.24 GHS = independent 23 / 24302.24; wrong shifts 0
+PASS V5 corrections untouched: discount = original on 101727/101727; is_corrected 0; corrected_on set 0; correction_list snapshot 7437139838676131352, 35 rows, match_status set 0
+PASS V6 snapshot order_line_exports: snapshot 704699416255285639 run_id r20261214T153606Z-372eeb clock on products 7673136796654408618; row _run_id {'r20261214T153606Z-372eeb'}
+PASS V6 snapshot order_lines: snapshot 2247901436964602362 run_id r20261214T153606Z-372eeb clock on products 7673136796654408618; row _run_id {'r20261214T153606Z-372eeb'}
+PASS V6 snapshot rejected_rows: snapshot 8675181020215994842 run_id r20261214T153606Z-372eeb clock None products None; row _run_id {'r20261214T153606Z-372eeb'}
+VERIFY PASS
+
+D. V7 RE-RUN
+[launch] LOCK ACQUIRED run=r20261214T153850Z-8fd66b origin=terminal job=pipeline.py
+[launch] job session 162436 (leader pid 162436); log /home/jovyan/lake/logs/r20261214T153850Z-8fd66b.log; record /home/jovyan/lake/logs/r20261214T153850Z-8fd66b.json
+[pipeline] run r20261214T153850Z-8fd66b: raw-schema gate on /home/jovyan/data/dev ...
+[pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+[pipeline] all checks passed before writing: raw 106023 (25 files) = exports 106023 + rejected 0 {}; exports 106023 = order_lines 101727 + superseded 4296; clock_correction=on: 27286 copies corrected; lines without category 0
+[pipeline] replaced lake.kk.order_line_exports: 106023 rows, snapshot 6022575699615246464
+[pipeline] replaced lake.kk.order_lines: 101727 rows, snapshot 8172036977905744763
+[pipeline] replaced source='orders' rows of lake.kk.rejected_rows: 0 rows, snapshot 4810895528944129195
+[pipeline] PIPELINE RESULT {"stage": "orders", "run_id": "r20261214T153850Z-8fd66b", "namespace": "kk", "raw_rows": 106023, "files": 25, "exports": 106023, "order_lines": 101727, "superseded": 4296, "rejected": {}, "clock_corrected_copies": 27286, "lines_without_category": 0, "snapshots": {"order_line_exports": 6022575699615246464, "order_lines": 8172036977905744763, "rejected_rows": 4810895528944129195}, "kk.products_snapshot_id": 7673136796654408618, "kk.catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1", "kk.clock_correction": "on", "kk.clock_window": "[2025-03-01 00:00:00, 2026-05-01 00:00:00) app -1h"}
+[launch] RELEASED run=r20261214T153850Z-8fd66b: succeeded; exit 0
+  launcher exit 0; wall time 73 s
+  First comparison attempt failed in my harness (Spark 4 no longer accepts the snapshot-id read option:
+  pyspark.errors.exceptions.captured.IllegalArgumentException: Time travel option `snapshot-id` is no longer supported, use Spark built-in `versionAsOf` instead
+  Rewritten with VERSION AS OF (as in Task 5.4) and re-run:
+PASS V7 order_line_exports: snapshot 704699416255285639 -> 6022575699615246464; rows 106023; differing rows 0 + 0; first run readable by time travel
+PASS V7 order_lines: snapshot 2247901436964602362 -> 8172036977905744763; rows 101727; differing rows 0 + 0; first run readable by time travel
+PASS V7 rejected_rows orders rows after re-run: 0
+V7 PASS
+
+E. V8 EARLIER TABLES (read-only)
+PASS V8 products: current snapshot 7673136796654408618 (expected 7673136796654408618), snapshots 2
+PASS V8 promotions: current snapshot 2739639801718425960 (expected 2739639801718425960), snapshots 2
+PASS V8 correction_list: current snapshot 7437139838676131352 (expected 7437139838676131352), snapshots 2
+PASS V8 events: current snapshot 3187541212971755282 (expected 3187541212971755282), snapshots 2
+PASS V8 rejected_rows clickstream rows: 8242, differing from end of Task 5.4: 0 + 0; sources now ['clickstream']
+INFO lake.kk tables: ['correction_list', 'events', 'order_line_exports', 'order_lines', 'products', 'promotions', 'rejected_rows']
+V8 TABLES PASS
+
+F. CLEAN-UP AND V8 FINAL STATE (15:42 UTC)
+new event logs mapped to Spark application IDs (from the run logs and harness outputs):
+  kept (the 2 real runs): eventlog_v2_local-1797262587313 (r20261214T153606Z-372eeb), eventlog_v2_local-1797262751834 (r20261214T153850Z-8fd66b)
+  removed test event log eventlog_v2_local-1797262456683
+  removed test event log eventlog_v2_local-1797262512737
+  removed test event log eventlog_v2_local-1797262697339
+  removed test event log eventlog_v2_local-1797262808785
+  removed test event log eventlog_v2_local-1797262837695
+  removed test event log eventlog_v2_local-1797262899596
+event logs now 19 (17 before Task 5.5 + 2 kept)
+new run files (none removed; all belong to the 2 real runs): r20261214T153606Z-372eeb.json r20261214T153606Z-372eeb.log r20261214T153850Z-8fd66b.json r20261214T153850Z-8fd66b.log 
+run files now: 12
+lock file present, LOCK FREE
+raw manifest OK: 9226 files; manifest file 2d4a603ce0557fb5
+__pycache__ under work/jobs: 0
+/tmp/kk_55 removed: yes; kk items in /tmp: 0
+  docker-compose.yml 3d0aa190f139b290, spark-defaults.conf b03f5f1063422843, .env mtime 2026-12-12 11:40:55 (checked from the host)
+  Git: 0 commits, 0 staged, 8 untracked entries, 0 other changes

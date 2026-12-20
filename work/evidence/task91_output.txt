@@ -1,0 +1,98 @@
+Task 9.1 - generate the full history once and check it. 2026-12-15. Read-only checks; lake.kk not touched.
+
+==== pre-checks (before generation)
+  /home/jovyan/data/history did not exist; COHORT=cohort_1 (confirmed by the decision owner as the assigned cohort); writer lock free; warehouse: kk only;
+  dev manifest OK (9,226 files); generator sha256 0489b111093e4cec (= setup record); no Spark job running
+
+==== generation (README command, run once, decision)
+  python /home/jovyan/tools/generate_history.py --cohort "$COHORT" --out /home/jovyan/data/history
+  start 2026-12-15T08:13:25Z  end 2026-12-15T08:17:12Z  exit 0  elapsed 227 s
+  Kloud Kart history export v2026.09  cohort='cohort_1'  scale=1.0
+    2024-10-01  events so far       92,769  files      1       0s
+    2024-11-01  events so far    3,333,734  files      5       6s
+    2024-12-01  events so far    6,808,847  files      9      13s
+    2025-01-01  events so far   11,755,020  files     14      22s
+    2025-02-01  events so far   15,126,222  files     18      28s
+    2025-03-01  events so far   18,447,251  files     22      35s
+    2025-04-01  events so far   22,173,801  files     26      44s
+    2025-05-01  events so far   25,916,702  files     30      51s
+    2025-06-01  events so far   29,883,352  files     34      58s
+    2025-07-01  events so far   33,802,251  files     38      65s
+    2025-08-01  events so far   37,730,529  files  1,779      74s
+    2025-09-01  events so far   42,021,081  files  4,756      85s
+    2025-10-01  events so far   46,225,160  files  7,637      98s
+    2025-11-01  events so far   50,724,922  files  8,904     108s
+    2025-12-01  events so far   55,453,174  files  8,935     118s
+    2026-01-01  events so far   62,212,649  files  8,968     131s
+    2026-02-01  events so far   66,650,942  files  9,000     139s
+    2026-03-01  events so far   71,074,516  files  9,030     147s
+    2026-04-01  events so far   76,044,196  files  9,062     158s
+    2026-05-01  events so far   81,011,747  files  9,093     171s
+    2026-06-01  events so far   86,212,847  files  9,125     184s
+    2026-07-01  events so far   91,297,817  files  9,156     194s
+    2026-08-01  events so far   96,738,174  files  9,188     204s
+    2026-09-01  events so far  102,226,717  files  9,220     215s
+    2026-09-30  events so far  107,493,893  files  9,250     225s
+  done in 226s: 9,255 Parquet files, 2.16 GB under /home/jovyan/data/history
+
+==== manifest, inventory, unchanged checks
+== manifest
+  9257 files hashed in 6 s; manifest sha256 3aa9dc0e8a11a41979a52875b503dba439fd681e53e120b4fb26ad5761acaa2a
+  re-check of every file against the manifest: OK
+  same path format as the dev manifest: 1
+== inventory (file metadata only)
+SOURCE clickstream legacy (year=/month=): files 30; rows 35,338,244; size 726.2 MB; median file 31,890.2 KB; folders 11 (clickstream/year=2024/month=09 .. clickstream/year=2025/month=07)
+   schema x30: event_id:string, session_id:string, customer_id:int64, product_id:int32, event_type:string, event_ts:timestamp[us], price_ghs:double, device:string, city:string, referrer:string, order_id:string
+SOURCE clickstream new (ingest_date=): files 9,199; rows 72,585,144; size 1,332.6 MB; median file 33.7 KB; folders 448 (clickstream/ingest_date=2025-07-13 .. clickstream/ingest_date=2026-10-03)
+   schema x9199: event_id:string, session_id:string, customer_id:int64, product_id:int32, event_type:string, event_ts:timestamp[us, tz=UTC], price_pesewas:int64, device:string, city:string, referrer:string, order_id:string, app_version:string
+SOURCE corrections: files 1; rows 1,891; size 0.1 MB; median file 139.0 KB; folders 1 (corrections .. corrections)
+   schema x1: order_id, line_no, correct_discount_ghs, reason, raised_on
+SOURCE orders: files 25; rows 5,310,290; size 98.0 MB; median file 3,939.2 KB; folders 25 (orders/export_date=2024-11-02 .. orders/export_date=2026-10-02)
+   schema x16: order_id:string, line_no:int32, customer_id:string, product_id:int32, quantity:int32, unit_price_ghs:decimal128(12, 2), discount_ghs:decimal128(12, 2), promo_code:string, order_ts:timestamp[us], channel:string, city:string, status:string, exported_at:timestamp[us]
+   schema x9: order_id:string, line_no:int32, customer_id:int64, product_id:int32, quantity:int32, unit_price_ghs:decimal128(12, 2), discount_ghs:decimal128(12, 2), promo_code:string, order_ts:timestamp[us], channel:string, city:string, status:string, exported_at:timestamp[us]
+SOURCE reference/products.parquet: files 1; rows 1,200; size 0.0 MB; median file 32.0 KB; folders 1 (reference .. reference)
+   schema x1: product_id:int32, product_name:string, category:string, subcategory:string, brand:string, list_price_ghs:decimal128(12, 2), launched_on:date32[day]
+SOURCE reference/promotions.csv: files 1; rows 74; size 0.0 MB; median file 6.6 KB; folders 1 (reference .. reference)
+   schema x1: promo_code, promo_name, category, hero_product_id, discount_pct, starts_at_local, ends_at_local
+TOTAL files 9,257; rows 113,236,843; size 2.16 GB
+  (3 s)
+== nothing else changed
+  dev manifest OK (9226 files)
+  generator sha256 0489b111093e4cec (setup: 0489b111093e4cec)
+  /home/jovyan/data holds: dev history 
+  warehouse namespaces: kk 
+"state": "released"
+  saved as work/evidence/raw_history_sha256.txt; kk/config.py MANIFESTS gains the history entry
+
+==== raw-schema gate on the full history (check_raw_schemas.py --dataset history --manifest raw_history_sha256.txt)
+  exit 0 in 119 s (dev: 15 s)
+  Raw-schema gate | root /home/jovyan/data/history | files found 9257 | classified 9257
+    clickstream_legacy   files     30 rows  35,338,244
+    clickstream_new      files  9,199 rows  72,585,144
+    orders_v1            files      9 rows   1,594,772 | export_date 2024-11-02 .. 2025-07-02
+    orders_v2            files     16 rows   3,715,518 | export_date 2025-08-02 .. 2026-10-02
+    products             files      1 rows       1,200
+    promotions           files      1 rows          74
+    corrections          files      1 rows       1,891
+    manifest: 9,257 listed, 9,257 found, extra [], missing []
+  RESULT PASS
+
+==== folder edges from file footers (event_ts min/max; read-only)
+LEGACY year=2024/month=09: files 1, rows 10, event_ts 2024-09-30 23:19:26 .. 2024-09-30 23:49:53; files ['part-00000.parquet']
+LEGACY year=2024/month=10: files 3, rows 3,209,892, event_ts 2024-09-30 23:24:04 .. 2024-10-31 23:57:56; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2024/month=11: files 3, rows 3,434,152, event_ts 2024-10-29 08:09:56 .. 2024-11-30 23:55:41; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2024/month=12: files 4, rows 5,011,837, event_ts 2024-11-28 08:07:15 .. 2024-12-31 23:57:36; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet', 'part-00003.parquet']
+LEGACY year=2025/month=01: files 3, rows 3,329,142, event_ts 2024-12-29 08:42:08 .. 2025-01-31 23:58:00; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2025/month=02: files 3, rows 3,312,964, event_ts 2025-01-29 07:25:55 .. 2025-02-28 23:57:53; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2025/month=03: files 3, rows 3,749,297, event_ts 2025-02-26 04:34:34 .. 2025-03-31 23:57:58; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2025/month=04: files 3, rows 3,736,602, event_ts 2025-03-29 07:54:29 .. 2025-04-30 23:57:48; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2025/month=05: files 3, rows 3,973,924, event_ts 2025-04-28 09:06:47 .. 2025-05-31 23:58:34; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2025/month=06: files 3, rows 3,906,807, event_ts 2025-05-29 07:59:05 .. 2025-06-30 23:57:04; files ['part-00000.parquet', 'part-00001.parquet', 'part-00002.parquet']
+LEGACY year=2025/month=07: files 1, rows 1,673,617, event_ts 2025-06-28 06:23:16 .. 2025-07-12 00:35:57; files ['part-00000.parquet']
+NEW ingest_date=2025-07-13: files 11, rows 11, event_ts 2025-07-13 23:29:24+00:00 .. 2025-07-13 23:49:06+00:00
+NEW ingest_date=2025-07-14: files 96, rows 104,990, event_ts 2025-07-13 23:16:45+00:00 .. 2025-07-14 23:56:58+00:00
+NEW ingest_date=2025-07-15: files 96, rows 117,218, event_ts 2025-07-14 00:01:55+00:00 .. 2025-07-15 23:55:51+00:00
+NEW ingest_date=2026-10-01: files 1, rows 21,359, event_ts 2026-09-28 08:22:28+00:00 .. 2026-10-01 00:25:20+00:00
+NEW ingest_date=2026-10-02: files 1, rows 3,125, event_ts 2026-09-29 04:16:59+00:00 .. 2026-10-01 00:13:56+00:00
+NEW ingest_date=2026-10-03: files 1, rows 623, event_ts 2026-09-30 08:38:29+00:00 .. 2026-10-01 00:15:33+00:00
+NEW folders 448 from 2025-07-13 to 2026-10-03; days with no folder: []

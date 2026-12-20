@@ -1,0 +1,191 @@
+WARNING: Using incubator modules: jdk.incubator.vector
+26/12/14 09:48:20 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+26/12/14 09:48:22 INFO SparkContext: Running Spark version 4.1.2
+26/12/14 09:48:22 INFO SparkContext: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 09:48:22 INFO SparkContext: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 09:48:22 INFO ResourceUtils: ==============================================================
+26/12/14 09:48:22 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/14 09:48:22 INFO ResourceUtils: ==============================================================
+26/12/14 09:48:22 INFO SparkContext: Submitted application: kk-probe-version-reporting
+26/12/14 09:48:22 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 09:48:22 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 09:48:22 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 09:48:22 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 09:48:22 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 09:48:23 INFO Utils: Successfully started service 'sparkDriver' on port 39483.
+26/12/14 09:48:23 INFO SparkEnv: Registering MapOutputTracker
+26/12/14 09:48:23 INFO SparkEnv: Registering BlockManagerMaster
+26/12/14 09:48:23 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/14 09:48:23 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/14 09:48:23 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/14 09:48:23 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-f542e647-cf4e-4a9f-b119-5dd00933e9a1
+26/12/14 09:48:23 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/14 09:48:23 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/14 09:48:23 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/14 09:48:23 INFO SparkContext: Added JAR file:///opt/iceberg/iceberg-spark-runtime-4.1_2.13-1.11.0.jar at spark://f3762f61ad8e:39483/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797241702462
+26/12/14 09:48:23 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(cores -> name: cores, amount: 1, script: , vendor: , memory -> name: memory, amount: 1024, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/14 09:48:23 INFO ResourceProfile: Limiting resource is cpu
+26/12/14 09:48:23 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/14 09:48:23 INFO SecurityManager: Changing view acls to: jovyan
+26/12/14 09:48:23 INFO SecurityManager: Changing modify acls to: jovyan
+26/12/14 09:48:23 INFO SecurityManager: Changing view acls groups to: jovyan
+26/12/14 09:48:23 INFO SecurityManager: Changing modify acls groups to: jovyan
+26/12/14 09:48:23 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: jovyan groups with view permissions: EMPTY; users with modify permissions: jovyan; groups with modify permissions: EMPTY; RPC SSL disabled
+26/12/14 09:48:23 INFO Executor: Starting executor ID driver on host f3762f61ad8e
+26/12/14 09:48:23 INFO Executor: OS info Linux, 6.18.58.1-microsoft-standard-WSL2, amd64
+26/12/14 09:48:23 INFO Executor: Java version 21.0.11+10-1-24.04.2-Ubuntu
+26/12/14 09:48:23 INFO Executor: Starting executor with user classpath (userClassPathFirst = false): ''
+26/12/14 09:48:23 INFO Executor: Created or updated repl class loader org.apache.spark.util.MutableURLClassLoader@2ef85f76 for default.
+26/12/14 09:48:23 INFO Executor: Fetching spark://f3762f61ad8e:39483/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar with timestamp 1797241702462
+26/12/14 09:48:23 INFO TransportClientFactory: Successfully created connection to f3762f61ad8e/172.20.0.2:39483 after 27 ms (0 ms spent in bootstraps)
+26/12/14 09:48:23 INFO Utils: Fetching spark://f3762f61ad8e:39483/jars/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to /tmp/spark-9ec9e557-ad7c-4fe0-a46a-11623cd68656/userFiles-7cf3aeeb-fe0b-4a12-aab7-6dad211a8f33/fetchFileTemp13129829373413029178.tmp
+26/12/14 09:48:23 INFO Executor: Adding file:/tmp/spark-9ec9e557-ad7c-4fe0-a46a-11623cd68656/userFiles-7cf3aeeb-fe0b-4a12-aab7-6dad211a8f33/iceberg-spark-runtime-4.1_2.13-1.11.0.jar to class loader default
+26/12/14 09:48:23 INFO Utils: Successfully started service 'org.apache.spark.network.netty.NettyBlockTransferService' on port 41673.
+26/12/14 09:48:23 INFO NettyBlockTransferService: Server created on f3762f61ad8e:41673
+26/12/14 09:48:23 INFO BlockManager: Using org.apache.spark.storage.RandomBlockReplicationPolicy for block replication policy
+26/12/14 09:48:23 INFO BlockManagerMaster: Registering BlockManager BlockManagerId(driver, f3762f61ad8e, 41673, None)
+26/12/14 09:48:23 INFO BlockManagerMasterEndpoint: Registering block manager f3762f61ad8e:41673 with 2.2 GiB RAM, BlockManagerId(driver, f3762f61ad8e, 41673, None)
+26/12/14 09:48:23 INFO BlockManagerMaster: Registered BlockManager BlockManagerId(driver, f3762f61ad8e, 41673, None)
+26/12/14 09:48:23 INFO BlockManager: Initialized BlockManager: BlockManagerId(driver, f3762f61ad8e, 41673, None)
+26/12/14 09:48:24 INFO RollingEventLogFilesWriter: Logging events to file:/home/jovyan/lake/spark-events/eventlog_v2_local-1797241703522/events_1_local-1797241703522.zstd
+app id: local-1797241703522 | namespaces in lake before: []
+    SQL> CREATE NAMESPACE lake.probe
+    SQL> CREATE TABLE lake.probe.t_orders (order_id INT, run STRING, amount DECIMAL(12,2)) USING iceberg
+    SQL> CREATE TABLE lake.probe.t_lines (order_id INT, line INT, run STRING, amount DECIMAL(12,2)) USING iceberg
+    SQL> CREATE TABLE lake.probe.published_runs (seq BIGINT, run_id STRING, published_at TIMESTAMP, refs MAP<STRING, STRUCT<tag: STRING, snapshot_id: BIGINT>>) USING iceberg
+    SQL> INSERT INTO lake.probe.t_orders VALUES (0, 'seed', 0.00)
+    SQL> INSERT INTO lake.probe.t_lines VALUES (0, 0, 'seed', 0.00)
+
+====================================================================================================
+TEST 1 publish run r1 completely
+    SQL> ALTER TABLE lake.probe.t_orders CREATE BRANCH b_r1
+    SQL> ALTER TABLE lake.probe.t_lines CREATE BRANCH b_r1
+    DataFrame> writeTo('<table>.branch_b_r1').overwrite(lit(True))  for both tables
+    SQL> ALTER TABLE lake.probe.t_orders CREATE TAG run_r1 AS OF VERSION 612455578183463098
+    SQL> ALTER TABLE lake.probe.t_lines CREATE TAG run_r1 AS OF VERSION 1048687581812816896
+/home/jovyan/work/evidence/probe_version_reporting.py:82: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+  spark.createDataFrame([(seq, run, datetime.datetime.utcnow(), {t: (f"run_{run}", sid) for t, sid in tagged.items()})], schema) \
+    DataFrame> writeTo('lake.probe.published_runs').append()  one row: seq=1, run=r1, refs for 2 tables
+    SQL> CALL lake.system.fast_forward('probe.t_orders', 'main', 'b_r1')
+    SQL> CALL lake.system.fast_forward('probe.t_lines', 'main', 'b_r1')
+    SQL> ALTER TABLE lake.probe.t_orders DROP BRANCH IF EXISTS b_r1
+    SQL> ALTER TABLE lake.probe.t_lines DROP BRANCH IF EXISTS b_r1
+
+[PASS] 1 publish r1 completely; independent reader joins both views
+    observed: validated sums ('100.00', '100.00'); fast-forwardable True; pointer commits for the switch = 1; pointer row refs 2 tables ['lake.probe.t_lines', 'lake.probe.t_orders']; new reader {'ok': True, 'pinned_run': 'r1', 'seq': 1, 'report': {'order_runs': 'r1', 'line_runs': 'r1', 'joined_rows': 4, 'line_total': '100.00', 'order_total': '100.00'}}; main read {'orders': ('r1', '100.00'), 'lines': ('r1', '100.00')}
+    proves:   complete set of references written in ONE pointer commit; report join reads one consistent run
+
+====================================================================================================
+TEST 2 run r2 partially tagged (t_orders only), stopped before the pointer switch
+    SQL> ALTER TABLE lake.probe.t_orders CREATE BRANCH b_r2
+    SQL> ALTER TABLE lake.probe.t_lines CREATE BRANCH b_r2
+    DataFrame> writeTo('<table>.branch_b_r2').overwrite(lit(True))  for both tables
+    SQL> ALTER TABLE lake.probe.t_orders CREATE TAG run_r2 AS OF VERSION 2728466208669304944
+
+[PASS] 2 partial tagging is invisible to new report sessions
+    observed: tags now orders=['run_r2', 'run_r1'] lines=['run_r1']; new reader {'ok': True, 'pinned_run': 'r1', 'seq': 1, 'report': {'order_runs': 'r1', 'line_runs': 'r1', 'joined_rows': 4, 'line_total': '100.00', 'order_total': '100.00'}}; main read {'orders': ('r1', '100.00'), 'lines': ('r1', '100.00')}
+    proves:   a run is not visible until the pointer names it, however many tags exist
+
+====================================================================================================
+TEST 3 existing report session keeps reading r1 while r2 is published from another session
+    SQL> CREATE OR REPLACE TEMP VIEW v_orders AS SELECT * FROM lake.probe.t_orders VERSION AS OF 'run_r1'
+    SQL> CREATE OR REPLACE TEMP VIEW v_lines AS SELECT * FROM lake.probe.t_lines VERSION AS OF 'run_r1'
+    SQL> ALTER TABLE lake.probe.t_lines CREATE TAG run_r2 AS OF VERSION 4774492675514374460
+/home/jovyan/work/evidence/probe_version_reporting.py:82: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+  spark.createDataFrame([(seq, run, datetime.datetime.utcnow(), {t: (f"run_{run}", sid) for t, sid in tagged.items()})], schema) \
+    DataFrame> writeTo('lake.probe.published_runs').append()  one row: seq=2, run=r2, refs for 2 tables
+
+[PASS] 3 open session pinned to r1 is unaffected by publishing r2
+    observed: session A pinned r1; report before {'order_runs': 'r1', 'line_runs': 'r1', 'joined_rows': 4, 'line_total': '100.00', 'order_total': '100.00'}; report after r2 switch {'order_runs': 'r1', 'line_runs': 'r1', 'joined_rows': 4, 'line_total': '100.00', 'order_total': '100.00'}; pointer now says r2; switch commits 1; A's view definition: (View Text not shown)
+    proves:   the session read the pointer once; its views stay on r1 even though the pointer moved to r2
+
+====================================================================================================
+TEST 4 stopped after the switch, before moving main; then main moved for one table only
+    SQL> CALL lake.system.fast_forward('probe.t_orders', 'main', 'b_r2')
+    SQL> CALL lake.system.fast_forward('probe.t_lines', 'main', 'b_r2')
+    SQL> ALTER TABLE lake.probe.t_orders DROP BRANCH IF EXISTS b_r2
+    SQL> ALTER TABLE lake.probe.t_lines DROP BRANCH IF EXISTS b_r2
+
+[PASS] 4 new sessions read r2 completely before main moves; main readers see a MIXED state meanwhile
+    observed: new reader before main moved {'ok': True, 'pinned_run': 'r2', 'seq': 2, 'report': {'order_runs': 'r2', 'line_runs': 'r2', 'joined_rows': 4, 'line_total': '200.00', 'order_total': '200.00'}}; main read before {'orders': ('r1', '100.00'), 'lines': ('r1', '100.00')}; main read after moving orders only {'orders': ('r2', '200.00'), 'lines': ('r1', '100.00')} (mixed); new reader then {'ok': True, 'pinned_run': 'r2', 'seq': 2, 'report': {'order_runs': 'r2', 'line_runs': 'r2', 'joined_rows': 4, 'line_total': '200.00', 'order_total': '200.00'}}; rerun classification can-fast-forward {'lake.probe.t_orders': True, 'lake.probe.t_lines': True}; main after completing {'orders': ('r2', '200.00'), 'lines': ('r2', '200.00')}
+    proves:   version-aware readers get r2 consistently; direct-main readers do NOT get that guarantee
+
+====================================================================================================
+TEST 5 missing and mismatched tag references stop session setup
+    SQL> ALTER TABLE lake.probe.t_lines DROP TAG run_r2
+    SQL> ALTER TABLE lake.probe.t_lines CREATE TAG run_r2 AS OF VERSION 1048687581812816896
+    SQL> ALTER TABLE lake.probe.t_lines REPLACE TAG run_r2 AS OF VERSION 4774492675514374460
+
+[PASS] 5 missing or mismatched reference -> setup stops; no fallback to main
+    observed: missing: {'ok': False, 'error': 'lake.probe.t_lines: tag run_r2 named by run r2 is missing'}; direct VERSION AS OF a missing tag: query refused: IllegalArgumentException: Cannot find matching snapshot ID or reference name for version run_r2; mismatched: {'ok': False, 'error': 'lake.probe.t_lines: tag run_r2 points at 1048687581812816896, pointer recorded 4774492675514374460'}; after restoring: {'ok': True, 'pinned_run': 'r2', 'seq': 2, 'report': {'order_runs': 'r2', 'line_runs': 'r2', 'joined_rows': 4, 'line_total': '200.00', 'order_total': '200.00'}}
+    proves:   session setup refuses instead of silently reading main
+
+====================================================================================================
+TEST 6 snapshot expiry keeps tagged snapshots, removes eligible untagged ones
+    SQL> INSERT INTO lake.probe.t_orders VALUES (-1, 'tmp', 0.00)
+    SQL> DELETE FROM lake.probe.t_orders WHERE order_id = -1
+/home/jovyan/work/evidence/probe_version_reporting.py:198: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+  cutoff = (datetime.datetime.utcnow() + datetime.timedelta(seconds=5)).strftime("%Y-%m-%d %H:%M:%S")
+    SQL> CALL lake.system.expire_snapshots(table => 'probe.t_orders', older_than => TIMESTAMP '2026-12-14 09:50:47', retain_last => 1)
+
+[PASS] 6 expire_snapshots respects tags
+    observed: snapshots before 5, after 3, expired 2; tagged 2 all kept True; procedure output [(2, 0, 0, 2, 2, 0)]; tagged data still readable {'run_r1': '100.00', 'run_r2': '200.00'}; reader True r2
+    proves:   tags protect a published run's snapshots from expiry
+
+====================================================================================================
+TEST 7 saved (persistent) views in the hadoop catalog
+    SQL> CREATE VIEW lake.probe.v_saved AS SELECT * FROM lake.probe.t_orders
+
+[PASS (confirms limitation)] 7 CREATE VIEW in lake (hadoop catalog) is not supported
+    observed: refused: UnsupportedOperationException: Creating a view is not supported by catalog: lake
+    proves:   reports must create session (temporary) views at setup; no saved view can enforce pinning
+
+====================================================================================================
+TEST 8 schema of an older tag after ADD COLUMN
+    SQL> ALTER TABLE lake.probe.t_orders ADD COLUMNS (note STRING)
+    SQL> CREATE OR REPLACE TEMP VIEW v_orders AS SELECT * FROM lake.probe.t_orders VERSION AS OF 'run_r2'
+    SQL> CREATE OR REPLACE TEMP VIEW v_lines AS SELECT * FROM lake.probe.t_lines VERSION AS OF 'run_r2'
+
+[PASS] 8 older tag returns its own (older) schema
+    observed: main columns ['order_id', 'run', 'amount', 'note']; VERSION AS OF 'run_r1' columns ['order_id', 'run', 'amount']; session view on run_r2 columns ['order_id', 'run', 'amount']
+    proves:   pinned reports keep the schema of the run they pin until a newer run is published
+
+====================================================================================================
+TEST 9a main changes during a run -> pre-switch check refuses, reports unaffected
+    SQL> ALTER TABLE lake.probe.t_orders CREATE BRANCH b_r3
+    SQL> ALTER TABLE lake.probe.t_lines CREATE BRANCH b_r3
+    DataFrame> writeTo('<table>.branch_b_r3').overwrite(lit(True))  for both tables
+    SQL> INSERT INTO lake.probe.t_lines VALUES (-1, -1, 'maint', 0.00)
+    SQL> DELETE FROM lake.probe.t_lines WHERE order_id = -1
+    SQL> CALL lake.system.fast_forward('probe.t_lines', 'main', 'b_r3')
+
+[PASS] 9a divergence detected before switching; fast_forward refused; reports stay on r2
+    observed: validated ('300.00', '300.00'); pre-switch can-fast-forward {'orders': True, 'lines': False}; fast_forward t_lines refused: IllegalArgumentException: Cannot fast-forward: main is not an ancestor of b_r3; reader {'ok': True, 'pinned_run': 'r2', 'seq': 2, 'report': {'order_runs': 'r2', 'line_runs': 'r2', 'joined_rows': 4, 'line_total': '200.00', 'order_total': '200.00'}}
+    proves:   the pre-switch check must include main-ancestry
+    SQL> ALTER TABLE lake.probe.t_orders DROP BRANCH IF EXISTS b_r3
+    SQL> ALTER TABLE lake.probe.t_lines DROP BRANCH IF EXISTS b_r3
+
+====================================================================================================
+TEST 9b race: main changes AFTER the pre-switch check passed
+    SQL> ALTER TABLE lake.probe.t_orders CREATE BRANCH b_r4
+    SQL> ALTER TABLE lake.probe.t_lines CREATE BRANCH b_r4
+    DataFrame> writeTo('<table>.branch_b_r4').overwrite(lit(True))  for both tables
+    SQL> INSERT INTO lake.probe.t_lines VALUES (-2, -2, 'maint', 0.00)
+    SQL> DELETE FROM lake.probe.t_lines WHERE order_id = -2
+    SQL> ALTER TABLE lake.probe.t_orders CREATE TAG run_r4 AS OF VERSION 4660674480733641798
+    SQL> ALTER TABLE lake.probe.t_lines CREATE TAG run_r4 AS OF VERSION 79282774969794255
+/home/jovyan/work/evidence/probe_version_reporting.py:82: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+  spark.createDataFrame([(seq, run, datetime.datetime.utcnow(), {t: (f"run_{run}", sid) for t, sid in tagged.items()})], schema) \
+    DataFrame> writeTo('lake.probe.published_runs').append()  one row: seq=3, run=r4, refs for 2 tables
+    SQL> CALL lake.system.fast_forward('probe.t_orders', 'main', 'b_r4')
+    SQL> CALL lake.system.fast_forward('probe.t_lines', 'main', 'b_r4')
+
+[PASS (shows limitation)] 9b race: reports correct (r4 via tags) but main is left inconsistent
+    observed: check before race {'orders': True, 'lines': True}; fast_forward t_lines after switch refused: IllegalArgumentException: Cannot fast-forward: main is not an ancestor of b_r4; reader {'ok': True, 'pinned_run': 'r4', 'seq': 3, 'report': {'order_runs': 'r4', 'line_runs': 'r4', 'joined_rows': 4, 'line_total': '400.00', 'order_total': '400.00'}}; main read {'orders': ('r4', '400.00'), 'lines': ('r2', '200.00')}
+    proves:   version-aware reports stay consistent; main needs a single-writer rule (no maintenance during runs) and a repair step
+    SQL> ALTER TABLE lake.probe.t_orders DROP BRANCH IF EXISTS b_r4
+    SQL> ALTER TABLE lake.probe.t_lines DROP BRANCH IF EXISTS b_r4
+
+cleanup: namespaces in lake now: [] | warehouse/probe exists: False | warehouse/kk exists: False
+SUMMARY: [('1 publish r1 completely; independent reader joins both views', 'PASS'), ('2 partial tagging is invisible to new report sessions', 'PASS'), ('3 open session pinned to r1 is unaffected by publishing r2', 'PASS'), ('4 new sessions read r2 completely before main moves; main readers see a MIXED state meanwhile', 'PASS'), ('5 missing or mismatched reference -> setup stops; no fallback to main', 'PASS'), ('6 expire_snapshots respects tags', 'PASS'), ('7 CREATE VIEW in lake (hadoop catalog) is not supported', 'PASS (confirms limitation)'), ('8 older tag returns its own (older) schema', 'PASS'), ('9a divergence detected before switching; fast_forward refused; reports stay on r2', 'PASS'), ('9b race: reports correct (r4 via tags) but main is left inconsistent', 'PASS (shows limitation)')]

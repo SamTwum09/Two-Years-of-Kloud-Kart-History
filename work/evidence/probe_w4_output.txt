@@ -1,0 +1,195 @@
+lock path /home/jovyan/lake/locks/kk_writer.lock inode 293145; jupyter-lab pid 7 pgid 7; lock free at start: True
+
+====================================================================================================
+SETUP synthetic table lake.probe.w4_writes (through the launcher)
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run setup -- setup'   (log 01_setup.log)
+    [launcher pid=57811 pgid=57811 t=1797246560.837] LOCK ACQUIRED {"run_id": "setup", "job": "setup", "launcher_pid": 57811, "pgid": 57811, "origin": "terminal", "start_utc": "2026-12-14T11:09:20+00:00"}
+    [launcher pid=57811 pgid=57811 t=1797246560.838] SPAWNED spark-submit (becomes the driver JVM) pid 57812
+    [job pid=57871 ppid=57812 pgid=57811 t=1797246563.900] SELF-CHECK PASS: token matches; lock held; ancestor holder(s) [(57812, 'java'), (57811, 'python')]
+    [job pid=57871 ppid=57812 pgid=57811 t=1797246573.556] SETUP DONE
+    [launcher pid=57811 pgid=57811 t=1797246574.170] CHILD EXITED rc 0
+[IPKernelApp] WARNING | Kernel is running over TCP without encryption. All communication (including code and outputs) is sent in plain text and is susceptible to eavesdropping. Use IPC transport or launch with kernel manager-provisioned CurveZMQ keys to enable transport encryption.
+
+  test kernel started: pid 58030 pgid 58030
+
+====================================================================================================
+RUN 1 (terminal): T1a group, T2 inheritance, T6c/T6e self-check, T7 busy from Jupyter, T9 SIGTERM
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r1 -- write 90'   (log 02_r1.log)
+    [launcher pid=58047 pgid=58047 t=1797246575.576] LOCK ACQUIRED {"run_id": "r1", "job": "write", "launcher_pid": 58047, "pgid": 58047, "origin": "terminal", "start_utc": "2026-12-14T11:09:35+00:00"}
+    [launcher pid=58047 pgid=58047 t=1797246575.577] SPAWNED spark-submit (becomes the driver JVM) pid 58048
+    [job pid=58107 ppid=58048 pgid=58047 t=1797246577.466] SELF-CHECK PASS: token matches; lock held; ancestor holder(s) [(58048, 'java'), (58047, 'python')]
+    launcher 58047, driver JVM 58048, Python driver 58107
+
+====================================================================================================
+T1a group (terminal launch)
+    launcher pgid 58047 members [(58047, 'python'), (58048, 'java'), (58107, 'python3')]
+  RESULT T1a: PASS - own group led by the launcher; members only launcher/JVM/Python driver; not Jupyter's, the kernel's or tini's
+
+====================================================================================================
+T2 JVM inherits the lock; Python driver does not
+    [r1 running] fd holders=[(58047, 'python'), (58048, 'java')] /proc/locks pid=[58047] lslocks=['python 58047 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+  RESULT T2: PASS - holders launcher 58047 + JVM 58048; Python driver 58107 has no descriptor
+
+====================================================================================================
+T6c forged token while r1 holds the lock
+  $ KK_W4_TOKEN=<forged> spark-submit --driver-memory 768m probe_w4_job.py write 5   (no launcher; log 03_t6c.log)
+    ['[job pid=58204 ppid=58110 pgid=57805 t=1797246581.571] SELF-CHECK FAIL: token does not match the lock file - refusing to run; no SparkSession created']
+  RESULT T6c: PASS - refused (exit 3), no write
+
+====================================================================================================
+T6e real token copied from the lock file, but not started by the launcher
+  $ KK_W4_TOKEN=<token copied from lock file> spark-submit --driver-memory 768m probe_w4_job.py write 5   (no launcher; log 04_t6e.log)
+    ['[job pid=58316 ppid=58212 pgid=57805 t=1797246585.797] SELF-CHECK FAIL: no ancestor holds the lock (ancestors [58212, 57805, 0], holders [58047, 58048]) - refusing to run; no SparkSession created']
+  RESULT T6e: PASS - refused (exit 3): token matched but no ancestor holds the lock
+
+====================================================================================================
+T7 busy from Jupyter while the terminal job runs
+    kernel output: RC 75 ELAPSED 0.14 | [launcher pid=58322 pgid=58322 t=1797246586.035] BUSY; current owner details (clue only): {"run_id": "r1", "job": "write", "launcher_pid": 58047, "pgid": 58047, "origin": "terminal", "start_utc": "2026-12-14T11:09:35+00:00"}
+    java pids before [58048] after [58048]
+  RESULT T7: PASS - exit 75 in 0.14s with owner details; no spark-submit started
+
+====================================================================================================
+T9 SIGTERM to the launcher is forwarded to its group
+    group 58047 members [(58047, 'python'), (58048, 'java'), (58107, 'python3')]; forbidden groups [1, 7, 58030] -> OK to signal
+  $ kill -TERM 58047   (launcher only)
+    [launcher pid=58047 pgid=58047 t=1797246575.576] LOCK ACQUIRED {"run_id": "r1", "job": "write", "launcher_pid": 58047, "pgid": 58047, "origin": "terminal", "start_utc": "2026-12-14T11:09:35+00:00"}
+    [launcher pid=58047 pgid=58047 t=1797246575.577] SPAWNED spark-submit (becomes the driver JVM) pid 58048
+    [job pid=58107 ppid=58048 pgid=58047 t=1797246577.466] SELF-CHECK PASS: token matches; lock held; ancestor holder(s) [(58048, 'java'), (58047, 'python')]
+    [launcher pid=58047 pgid=58047 t=1797246586.050] SIGTERM received; forwarding SIGTERM to process group 58047
+    [launcher pid=58047 pgid=58047 t=1797246586.222] CHILD EXITED rc 143
+    [after T9] fd holders=[] /proc/locks pid=[] lslocks=[] lock_free=True
+  RESULT T9: PASS - launcher forwarded SIGTERM; group gone; lock free 0.2s after signal (last write before signal None)
+
+====================================================================================================
+T6a / T6b self-check with no launcher and no lock held
+  $ KK_W4_TOKEN=<UNSET> spark-submit --driver-memory 768m probe_w4_job.py write 5   (no launcher; log 05_t6a.log)
+    ['[job pid=58410 ppid=58351 pgid=57805 t=1797246588.485] SELF-CHECK FAIL: no launcher token in environment - refusing to run; no SparkSession created']
+  $ KK_W4_TOKEN=<forged> spark-submit --driver-memory 768m probe_w4_job.py write 5   (no launcher; log 06_t6b.log)
+    ['[job pid=58475 ppid=58416 pgid=57805 t=1797246590.641] SELF-CHECK FAIL: token does not match the lock file - refusing to run; no SparkSession created']
+  RESULT T6a: PASS - plain spark-submit without token refused (exit 3)
+  RESULT T6b: PASS - forged token with no lock held refused (exit 3)
+  RESULT T6d: PASS - launcher-started job passed the self-check (RUN 1)
+
+====================================================================================================
+RUN 2 (terminal): T3 kill only the Python driver during writes
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r2 -- write 90'   (log 07_r2.log)
+    launcher 58481, JVM 58482, Python driver 58533 (comm python3, parent 58482)
+    [before kill] fd holders=[(58481, 'python'), (58482, 'java')] /proc/locks pid=[58481] lslocks=['python 58481 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+  $ kill -9 58533   (Python driver only)
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r3busy -- write 5'   (log 08_r3busy.log)
+    [t+0.1s JVM alive=False] fd holders=[(58481, 'python')] /proc/locks pid=[58481] lslocks=['python 58481 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+    [launcher pid=58481 pgid=58481 t=1797246590.807] LOCK ACQUIRED {"run_id": "r2", "job": "write", "launcher_pid": 58481, "pgid": 58481, "origin": "terminal", "start_utc": "2026-12-14T11:09:50+00:00"}
+    [launcher pid=58481 pgid=58481 t=1797246590.808] SPAWNED spark-submit (becomes the driver JVM) pid 58482
+    [job pid=58533 ppid=58482 pgid=58481 t=1797246592.882] SELF-CHECK PASS: token matches; lock held; ancestor holder(s) [(58482, 'java'), (58481, 'python')]
+    [launcher pid=58481 pgid=58481 t=1797246603.936] CHILD EXITED rc 137
+    [after JVM exit] fd holders=[] /proc/locks pid=[] lslocks=[] lock_free=True
+    JVM exited 0.6s after driver kill; launcher exit 137; busy attempts while JVM alive [75]
+  RESULT T3: PASS - lock held until the JVM exited (0.6s); every second launcher got BUSY; free afterwards
+
+====================================================================================================
+RUN 3 (terminal): T10 lock ownership after launcher termination (+T4, T8)
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10 -- write 40'   (log 09_r10.log)
+    launcher 58780, JVM 58781, Python driver 58832
+    [before launcher kill] fd holders=[(58780, 'python'), (58781, 'java')] /proc/locks pid=[58780] lslocks=['python 58780 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+  $ kill -9 58780   (launcher only)
+    [t+ 0.0s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 10_r10busy.log)
+    [t+ 1.1s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 2.1s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 3.2s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 4.2s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 5.2s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 11_r10busy.log)
+    [t+ 6.3s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 7.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 8.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+ 9.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+10.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 12_r10busy.log)
+    [t+11.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+12.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+13.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+14.7s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+15.7s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 13_r10busy.log)
+    [t+16.8s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+17.9s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+18.9s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+19.9s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+20.9s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 14_r10busy.log)
+    [t+22.1s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+23.1s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+24.1s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+25.2s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+26.2s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 15_r10busy.log)
+    [t+27.3s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+28.3s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+29.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+30.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+31.4s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run r10busy -- write 5'   (log 16_r10busy.log)
+    [t+32.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+33.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+34.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [t+35.6s launcher alive=False JVM alive=True] fd holders=[(58781, 'java')] /proc/locks pid=[58780] lslocks=['(unknown) 58780 FLOCK WRITE 293145 /home/jovyan/lake...'] lock_free=False
+    [after JVM exit] fd holders=[] /proc/locks pid=[] lslocks=[] lock_free=True
+    [job pid=58832 ppid=58781 pgid=58780 t=1797246651.962] WRITE LOOP DONE commits 57
+    samples while JVM alive: 35; busy launcher codes [75, 75, 75, 75, 75, 75, 75]; JVM exited at t+36.6s; free after exit [True, True, True]
+    /proc/locks pid while launcher dead: [58780] (launcher was 58780, JVM 58781)
+  RESULT T10: PASS - after launcher kill, the JVM 58781 alone held the lock in all 35 samples; every launcher BUSY; free only after JVM exit
+  RESULT T4: PASS - job continued after launcher death (last write at kill 2, final 56); no second owner
+  RESULT T8: PASS - /proc/*/fd scan identified the JVM 58781 as the holder; /proc/locks reported pid(s) [58780] (the dead launcher); lslocks samples above
+
+====================================================================================================
+RUN 4 (Jupyter kernel): T1b group, T5 interrupt / restart / shutdown of the kernel during the job
+    kernel output: LAUNCHER 60545 KPID 58030 KPGID 58030
+    [launcher pid=60545 pgid=60545 t=1797246653.464] LOCK ACQUIRED {"run_id": "r5", "job": "write", "launcher_pid": 60545, "pgid": 60545, "origin": "jupyter", "start_utc": "2026-12-14T11:10:53+00:00"}
+    [launcher pid=60545 pgid=60545 t=1797246653.465] SPAWNED spark-submit (becomes the driver JVM) pid 60546
+    [job pid=60597 ppid=60546 pgid=60545 t=1797246655.184] SELF-CHECK PASS: token matches; lock held; ancestor holder(s) [(60546, 'java'), (60545, 'python')]
+    launcher 60545 pgid 60545 members [(60545, 'python'), (60546, 'java'), (60597, 'python3')]; kernel pgid 58030; jupyter-lab pgid 7
+  RESULT T1b: PASS - notebook-launched launcher has its own group, separate from the kernel and jupyter-lab
+  $ kernel interrupt
+    [after kernel interrupt: launcher alive=True JVM alive=True last write=None] fd holders=[(60545, 'python'), (60546, 'java')] /proc/locks pid=[60545] lslocks=['python 60545 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+  $ kernel restart
+[IPKernelApp] WARNING | Kernel is running over TCP without encryption. All communication (including code and outputs) is sent in plain text and is susceptible to eavesdropping. Use IPC transport or launch with kernel manager-provisioned CurveZMQ keys to enable transport encryption.
+    [after kernel restart: launcher alive=True JVM alive=True last write=None] fd holders=[(60545, 'python'), (60546, 'java')] /proc/locks pid=[60545] lslocks=['python 60545 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+  $ kernel shutdown
+    [after kernel shutdown: launcher alive=True JVM alive=True last write=2] fd holders=[(60545, 'python'), (60546, 'java')] /proc/locks pid=[60545] lslocks=['python 60545 FLOCK WRITE 293145 /home/jovyan/lake/locks/kk_writer.lock'] lock_free=False
+    [job pid=60597 ppid=60546 pgid=60545 t=1797246705.065] WRITE LOOP DONE commits 65
+    [launcher pid=60545 pgid=60545 t=1797246705.588] CHILD EXITED rc 0
+  RESULT T5: PASS - job kept running and kept the lock through interrupt, restart and shutdown; completed; lock free afterwards
+
+====================================================================================================
+INFO commits after the Python driver was killed in T3
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run snap -- snapshots 1797246603.7873533'   (log 18_snap.log)
+    [job pid=62512 ppid=62461 pgid=62460 t=1797246714.240] SNAPSHOTS total 125 committed after 1797246603.7873533 : 122 [(1797246615158, 'local-1797246608434'), (1797246615959, 'local-1797246608434'), (1797246616642, 'local-1797246608434'), (1797246617350, 'local-1797246608434'), (1797246618030, 'local-1797246608434'), (1797246618688, 'local-1797246608434'), (1797246619352, 'local-1797246608434'), (17
+
+====================================================================================================
+TEARDOWN (through the launcher)
+  $ bash -c 'exec python /home/jovyan/work/evidence/probe_w4_launcher.py --origin terminal --run teardown -- teardown'   (log 19_teardown.log)
+    [launcher pid=62654 pgid=62654 t=1797246714.673] LOCK ACQUIRED {"run_id": "teardown", "job": "teardown", "launcher_pid": 62654, "pgid": 62654, "origin": "terminal", "start_utc": "2026-12-14T11:11:54+00:00"}
+    [launcher pid=62654 pgid=62654 t=1797246714.674] SPAWNED spark-submit (becomes the driver JVM) pid 62655
+    [job pid=62707 ppid=62655 pgid=62654 t=1797246716.502] SELF-CHECK PASS: token matches; lock held; ancestor holder(s) [(62655, 'java'), (62654, 'python')]
+    [job pid=62707 ppid=62655 pgid=62654 t=1797246723.600] namespaces now []
+    [launcher pid=62654 pgid=62654 t=1797246724.334] CHILD EXITED rc 0
+    [final] fd holders=[] /proc/locks pid=[] lslocks=[] lock_free=True
+
+====================================================================================================
+SUMMARY
+  T1a: PASS - own group led by the launcher; members only launcher/JVM/Python driver; not Jupyter's, the kernel's or tini's
+  T1b: PASS - notebook-launched launcher has its own group, separate from the kernel and jupyter-lab
+  T2: PASS - holders launcher 58047 + JVM 58048; Python driver 58107 has no descriptor
+  T3: PASS - lock held until the JVM exited (0.6s); every second launcher got BUSY; free afterwards
+  T4: PASS - job continued after launcher death (last write at kill 2, final 56); no second owner
+  T5: PASS - job kept running and kept the lock through interrupt, restart and shutdown; completed; lock free afterwards
+  T6a: PASS - plain spark-submit without token refused (exit 3)
+  T6b: PASS - forged token with no lock held refused (exit 3)
+  T6c: PASS - refused (exit 3), no write
+  T6d: PASS - launcher-started job passed the self-check (RUN 1)
+  T6e: PASS - refused (exit 3): token matched but no ancestor holds the lock
+  T7: PASS - exit 75 in 0.14s with owner details; no spark-submit started
+  T8: PASS - /proc/*/fd scan identified the JVM 58781 as the holder; /proc/locks reported pid(s) [58780] (the dead launcher); lslocks samples above
+  T9: PASS - launcher forwarded SIGTERM; group gone; lock free 0.2s after signal (last write before signal None)
+  T10: PASS - after launcher kill, the JVM 58781 alone held the lock in all 35 samples; every launcher BUSY; free only after JVM exit

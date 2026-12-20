@@ -1,0 +1,404 @@
+Task 8.1 (month reprocessing) - validation output, dev dataset, 2026-12-15
+All writes in lake.probe (test namespace); lake.kk only read. Code: work/jobs/pipeline.py (--month), check_raw_schemas.py (selected-file gate), kk/config.py (MONTH_LATE_MARGIN_DAYS = 7).
+Procedure per month: damage month M in lake.probe (temporary script) -> pipeline.py --month M (launcher) -> compare with lake.kk (the full rebuild).
+Failed attempts are kept below, in order, with the approved fix that followed each.
+
+==== baseline: lake.kk snapshot ids before the tests
+SNAP correction_list 226873927985008475
+SNAP events 2499370402057731637
+SNAP order_line_exports 9141025471270561907
+SNAP order_lines 8782330806584841897
+SNAP pipeline_runs 7155078612354936089
+SNAP products 9131900654694333155
+SNAP promotion_performance 1328413544854075112
+SNAP promotions 9155509238838264588
+SNAP reconciliation_log 1229149008222134276
+SNAP rejected_rows 6005930401800646012
+
+==== V0 full rebuild (--stage all) into an empty lake.probe with the Task 8.1 code
+[launch] LOCK ACQUIRED run=r20261215T063807Z-310ede origin=terminal job=pipeline.py
+[launch] RELEASED run=r20261215T063807Z-310ede: succeeded; exit 0
+  launcher exit 0; wall time 304 s
+  stage reference: 8.2 s
+  stage orders: 69.5 s
+  stage events: 177.7 s
+  stage promotion_performance: 16.1 s
+PASS V0 full rebuild with the Task 8.1 code: row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V0 audit: 9 equations balanced True scope ['full']; events [('started', 'full', None), ('succeeded', 'full', None)]
+DONE PASS
+
+==== month 2024-10 ATTEMPT 1 (FAILED: defect 1, promotion write by filter on an unpartitioned table)
+[launch] LOCK ACQUIRED run=r20261215T064537Z-355934 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 30 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2024-10: read window {'legacy_folders': ['2024-10', '2024-11'], 'new_from': '2024-10-01', 'new_to': '2024-11-07', 'margin_days': 7}; files {'legacy': 2, 'new': 0, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9196}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (3 run(s) already final)
+[pipeline] orders 2024-10: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 2890 = exports 2890 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2024-10 of lake.probe.order_line_exports: 2890 rows, snapshot 4307841964326509316
+[pipeline] replaced month 2024-10 of lake.probe.order_lines: 2890 rows (uncorrected), snapshot 7618328390477172067
+[pipeline] tagged pre_corrections_r20261215T064537Z-355934 = snapshot 7618328390477172067; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 7618328390477172067
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 8780940637671512428
+[pipeline] replaced (source = 'orders' AND period_month = '2024-10') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 7295142604926625192
+[pipeline] replaced month 2024-10 of lake.probe.events: 65105 rows, snapshot 2646969779553663561
+[pipeline] replaced source = 'clickstream' AND period_month = '2024-10' rows of lake.probe.rejected_rows: 0 rows, snapshot 1351821293091999015
+[pipeline] promotion_performance 2024-10: 6 affected promotion(s) ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; the other 68 recomputed and identical to the stored rows (proved before writing)
+: org.apache.iceberg.exceptions.ValidationException: Cannot delete file where some, but not all, rows match filter ref(name="promo_code") in ("FS2410A", "FS2410B", "FS2410C", "FS2411A", "FS2411B", "FS2411C"): /home/jovyan/lake/warehouse/probe/promotion_performance/data/00000-56-9fc222b8-df7c-446f-a2d0-06fe7c0ec43c-0-00001.parquet
+[launch] RELEASED run=r20261215T064537Z-355934: failed (job exit 1); exit 1
+  launcher exit 1; wall time 137 s
+  stage orders: 73.3 s
+  stage events: 16.3 s
+  -> fix approved by the decision owner: affected promotions written with ONE MERGE on promo_code
+
+==== month 2024-10 (V1 equality, V2 other months untouched, V3 promotions, V4 corrections, audit)
+DAMAGE 2024-10 statements 9 promotions damaged ['FS2410B', 'FS2410C', 'FS2411B', 'FS2410A', 'FS2411A', 'FS2411C']
+[launch] LOCK ACQUIRED run=r20261215T065152Z-8af645 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 30 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2024-10: read window {'legacy_folders': ['2024-10', '2024-11'], 'new_from': '2024-10-01', 'new_to': '2024-11-07', 'margin_days': 7}; files {'legacy': 2, 'new': 0, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9196}; days without a new-layout folder []
+[pipeline] run log: back-filled [('r20261215T064537Z-355934', 'failed')] (snapshot 6905314914938116077)
+[pipeline] orders 2024-10: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 2890 = exports 2890 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2024-10 of lake.probe.order_line_exports: 2890 rows, snapshot 3776756586844532896
+[pipeline] replaced month 2024-10 of lake.probe.order_lines: 2890 rows (uncorrected), snapshot 1399587335081229511
+[pipeline] tagged pre_corrections_r20261215T065152Z-8af645 = snapshot 1399587335081229511; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 1399587335081229511
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 8520636653763708387
+[pipeline] replaced (source = 'orders' AND period_month = '2024-10') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 2632958950471003838
+[pipeline] replaced month 2024-10 of lake.probe.events: 65105 rows, snapshot 9211042615438478768
+[pipeline] replaced source = 'clickstream' AND period_month = '2024-10' rows of lake.probe.rejected_rows: 0 rows, snapshot 7243827810694179317
+[pipeline] promotion_performance 2024-10: 6 affected promotion(s) ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; the other 68 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 6 affected rows of lake.probe.promotion_performance, snapshot 2488308205881466352
+[launch] RELEASED run=r20261215T065152Z-8af645: succeeded; exit 0
+  launcher exit 0; wall time 160 s
+  stage orders: 78.8 s
+  stage events: 20.3 s
+  stage promotion_performance: 30.6 s
+PASS V1 2024-10 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2024-10 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2024-10 events n/h probe (65105, Decimal('-1900832315791409906186'))
+PASS V2 2024-10 data files of all other months identical (same file paths); month 2024-10 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2024-10 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2024-10 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2024-10'), ('succeeded', 'month', 'month', '2024-10')]; 7 equations (25 rows) balanced True scope ['month:2024-10']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2024-10) True; products/promotions not rewritten
+PASS V4 2024-10 Finance corrections: tag pre_corrections_r20261215T065152Z-8af645 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 38237.94; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2024-10 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2024-10) 6 ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; rewritten by this run ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; the other 68 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T063807Z-310ede': 68}, before {'r20261215T063807Z-310ede': 68}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== month 2025-07 (V1 equality, V2 other months untouched, V3 promotions, V4 corrections, audit)
+DAMAGE 2025-07 statements 9 promotions damaged ['FS2508B', 'FS2507C', 'FS2507B', 'FS2507A', 'FS2508A', 'FS2506C']
+[launch] LOCK ACQUIRED run=r20261215T065647Z-5df166 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 2429 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2025-07: read window {'legacy_folders': ['2025-07', '2025-08'], 'new_from': '2025-07-01', 'new_to': '2025-08-07', 'margin_days': 7}; files {'legacy': 1, 'new': 2400, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 6797}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (5 run(s) already final)
+[pipeline] orders 2025-07: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 3668 = exports 3668 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2025-07 of lake.probe.order_line_exports: 3668 rows, snapshot 9215682187037076133
+[pipeline] replaced month 2025-07 of lake.probe.order_lines: 3668 rows (uncorrected), snapshot 666681897958868534
+[pipeline] tagged pre_corrections_r20261215T065647Z-5df166 = snapshot 666681897958868534; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 666681897958868534
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 6023075291890616724
+[pipeline] replaced (source = 'orders' AND period_month = '2025-07') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 3970090220210700686
+[pipeline] replaced month 2025-07 of lake.probe.events: 80018 rows, snapshot 8167135598791726291
+[pipeline] replaced source = 'clickstream' AND period_month = '2025-07' rows of lake.probe.rejected_rows: 0 rows, snapshot 3154939689275966308
+[pipeline] promotion_performance 2025-07: 6 affected promotion(s) ['FS2506C', 'FS2507A', 'FS2507B', 'FS2507C', 'FS2508A', 'FS2508B']; the other 68 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 6 affected rows of lake.probe.promotion_performance, snapshot 5785738544297578113
+[launch] RELEASED run=r20261215T065647Z-5df166: succeeded; exit 0
+  launcher exit 0; wall time 175 s
+  stage orders: 72.7 s
+  stage events: 51.5 s
+  stage promotion_performance: 27.7 s
+PASS V1 2025-07 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2025-07 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2025-07 events n/h probe (80018, Decimal('106801654861063093729'))
+PASS V2 2025-07 data files of all other months identical (same file paths); month 2025-07 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2025-07 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2025-07 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2025-07'), ('succeeded', 'month', 'month', '2025-07')]; 7 equations (25 rows) balanced True scope ['month:2025-07']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2025-07) True; products/promotions not rewritten
+PASS V4 2025-07 Finance corrections: tag pre_corrections_r20261215T065647Z-5df166 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 87757.27; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2025-07 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2025-07) 6 ['FS2506C', 'FS2507A', 'FS2507B', 'FS2507C', 'FS2508A', 'FS2508B']; rewritten by this run ['FS2506C', 'FS2507A', 'FS2507B', 'FS2507C', 'FS2508A', 'FS2508B']; the other 68 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T063807Z-310ede': 62, 'r20261215T065152Z-8af645': 6}, before {'r20261215T065152Z-8af645': 6, 'r20261215T063807Z-310ede': 62}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== month 2025-11 (V1 equality, V2 other months untouched, V3 promotions, V4 corrections, audit)
+DAMAGE 2025-11 statements 9 promotions damaged ['FS2512A', 'FS2511B', 'FS2510C', 'FS2512B', 'BLACKFRI25', 'FS2511C', 'FS2511A']
+[launch] LOCK ACQUIRED run=r20261215T070159Z-686194 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 65 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2025-11: read window {'legacy_folders': ['2025-11', '2025-12'], 'new_from': '2025-11-01', 'new_to': '2025-12-07', 'margin_days': 7}; files {'legacy': 0, 'new': 37, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9161}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (6 run(s) already final)
+[pipeline] orders 2025-11: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 8592 = exports 8592 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2025-11 of lake.probe.order_line_exports: 8592 rows, snapshot 2174788608649211652
+[pipeline] replaced month 2025-11 of lake.probe.order_lines: 4296 rows (uncorrected), snapshot 4169404298656258902
+[pipeline] tagged pre_corrections_r20261215T070159Z-686194 = snapshot 4169404298656258902; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 4169404298656258902
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 1910034912606326890
+[pipeline] replaced (source = 'orders' AND period_month = '2025-11') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 225426312990793651
+[pipeline] replaced month 2025-11 of lake.probe.events: 93531 rows, snapshot 8237926871307188174
+[pipeline] replaced source = 'clickstream' AND period_month = '2025-11' rows of lake.probe.rejected_rows: 0 rows, snapshot 5831061144523786788
+[pipeline] promotion_performance 2025-11: 7 affected promotion(s) ['BLACKFRI25', 'FS2510C', 'FS2511A', 'FS2511B', 'FS2511C', 'FS2512A', 'FS2512B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 7 affected rows of lake.probe.promotion_performance, snapshot 4551571945281810968
+[launch] RELEASED run=r20261215T070159Z-686194: succeeded; exit 0
+  launcher exit 0; wall time 151 s
+  stage orders: 82.8 s
+  stage events: 19.5 s
+  stage promotion_performance: 27.7 s
+PASS V1 2025-11 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2025-11 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2025-11 events n/h probe (93531, Decimal('-761783741275579575803'))
+PASS V2 2025-11 data files of all other months identical (same file paths); month 2025-11 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2025-11 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2025-11 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2025-11'), ('succeeded', 'month', 'month', '2025-11')]; 7 equations (25 rows) balanced True scope ['month:2025-11']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2025-11) True; products/promotions not rewritten
+PASS V4 2025-11 Finance corrections: tag pre_corrections_r20261215T070159Z-686194 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 152053.28; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2025-11 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2025-11) 7 ['BLACKFRI25', 'FS2510C', 'FS2511A', 'FS2511B', 'FS2511C', 'FS2512A', 'FS2512B']; rewritten by this run ['BLACKFRI25', 'FS2510C', 'FS2511A', 'FS2511B', 'FS2511C', 'FS2512A', 'FS2512B']; the other 67 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T065152Z-8af645': 6, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 55}, before {'r20261215T065152Z-8af645': 6, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 55}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== month 2026-02 (V1 equality, V2 other months untouched, V3 promotions, V4 corrections, audit)
+DAMAGE 2026-02 statements 9 promotions damaged ['FS2602B', 'FS2601C', 'FS2602A', 'FS2602C']
+[launch] LOCK ACQUIRED run=r20261215T070644Z-0470d1 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 64 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2026-02: read window {'legacy_folders': ['2026-02', '2026-03'], 'new_from': '2026-02-01', 'new_to': '2026-03-07', 'margin_days': 7}; files {'legacy': 0, 'new': 36, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9162}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (7 run(s) already final)
+[pipeline] orders 2026-02: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 4287 = exports 4287 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2026-02 of lake.probe.order_line_exports: 4287 rows, snapshot 7413420163480510409
+[pipeline] replaced month 2026-02 of lake.probe.order_lines: 4287 rows (uncorrected), snapshot 4702278514439581116
+[pipeline] tagged pre_corrections_r20261215T070644Z-0470d1 = snapshot 4702278514439581116; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 4702278514439581116
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 8782867101848826953
+[pipeline] replaced (source = 'orders' AND period_month = '2026-02') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 36591305510354486
+[pipeline] replaced month 2026-02 of lake.probe.events: 88361 rows, snapshot 4889286889185312065
+[pipeline] replaced source = 'clickstream' AND period_month = '2026-02' rows of lake.probe.rejected_rows: 8242 rows, snapshot 6879834564689031987
+[pipeline] promotion_performance 2026-02: 4 affected promotion(s) ['FS2601C', 'FS2602A', 'FS2602B', 'FS2602C']; the other 70 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 4 affected rows of lake.probe.promotion_performance, snapshot 7990898301085344474
+[launch] RELEASED run=r20261215T070644Z-0470d1: succeeded; exit 0
+  launcher exit 0; wall time 143 s
+  stage orders: 75.4 s
+  stage events: 22.4 s
+  stage promotion_performance: 25.9 s
+PASS V1 2026-02 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2026-02 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2026-02 events n/h probe (88361, Decimal('1081465445559307675983'))
+PASS V2 2026-02 data files of all other months identical (same file paths); month 2026-02 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2026-02 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2026-02 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2026-02'), ('succeeded', 'month', 'month', '2026-02')]; 7 equations (25 rows) balanced True scope ['month:2026-02']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2026-02) True; products/promotions not rewritten
+PASS V4 2026-02 Finance corrections: tag pre_corrections_r20261215T070644Z-0470d1 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 27637.86; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2026-02 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2026-02) 4 ['FS2601C', 'FS2602A', 'FS2602B', 'FS2602C']; rewritten by this run ['FS2601C', 'FS2602A', 'FS2602B', 'FS2602C']; the other 70 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T065152Z-8af645': 6, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 51, 'r20261215T070159Z-686194': 7}, before {'r20261215T065152Z-8af645': 6, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 51, 'r20261215T070159Z-686194': 7}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== month 2026-03 (V1 equality, V2 other months untouched, V3 promotions, V4 corrections, audit)
+DAMAGE 2026-03 statements 9 promotions damaged ['FS2602A', 'FS2602B', 'FS2602C', 'FS2604A', 'FS2603C', 'FS2603A', 'FS2603B', 'FS2604C', 'FS2604B']
+[launch] LOCK ACQUIRED run=r20261215T071121Z-cfc2d1 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2026-03: read window {'legacy_folders': ['2026-03', '2026-04'], 'new_from': '2026-03-01', 'new_to': '2026-04-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9160}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (8 run(s) already final)
+[pipeline] orders 2026-03: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 4520 = exports 4520 + rejected 0; corrections in the month 28 (of 28 applicable), discount to move 2209.00
+[pipeline] replaced month 2026-03 of lake.probe.order_line_exports: 4520 rows, snapshot 642273355361427476
+[pipeline] replaced month 2026-03 of lake.probe.order_lines: 4520 rows (uncorrected), snapshot 440629533492155467
+[pipeline] tagged pre_corrections_r20261215T071121Z-cfc2d1 = snapshot 440629533492155467; MERGE applied 28 corrections, snapshot 7670520176374320749
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 6934562565527474778
+[pipeline] replaced (source = 'orders' AND period_month = '2026-03') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 7624375527335075748
+[pipeline] replaced month 2026-03 of lake.probe.events: 99302 rows, snapshot 6374109524549117733
+[pipeline] replaced source = 'clickstream' AND period_month = '2026-03' rows of lake.probe.rejected_rows: 0 rows, snapshot 3428198317480172139
+[pipeline] promotion_performance 2026-03: 9 affected promotion(s) ['FS2602A', 'FS2602B', 'FS2602C', 'FS2603A', 'FS2603B', 'FS2603C', 'FS2604A', 'FS2604B', 'FS2604C']; the other 65 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 9 affected rows of lake.probe.promotion_performance, snapshot 974488449057983283
+[launch] RELEASED run=r20261215T071121Z-cfc2d1: succeeded; exit 0
+  launcher exit 0; wall time 148 s
+  stage orders: 77.1 s
+  stage events: 20.1 s
+  stage promotion_performance: 31.7 s
+PASS V1 2026-03 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2026-03 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2026-03 events n/h probe (99302, Decimal('-5254611718692605003976'))
+PASS V2 2026-03 data files of all other months identical (same file paths); month 2026-03 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2026-03 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2026-03 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2026-03'), ('succeeded', 'month', 'month', '2026-03')]; 7 equations (25 rows) balanced True scope ['month:2026-03']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2026-03) True; products/promotions not rewritten
+PASS V4 2026-03 Finance corrections: tag pre_corrections_r20261215T071121Z-cfc2d1 exists True; month lines corrected at tag 0 -> now 28 (expected 28); discount moved 2209.00 (expected 2209.00); originals kept: discount_ghs_original sum 78487.84; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2026-03 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2026-03) 9 ['FS2602A', 'FS2602B', 'FS2602C', 'FS2603A', 'FS2603B', 'FS2603C', 'FS2604A', 'FS2604B', 'FS2604C']; rewritten by this run ['FS2602A', 'FS2602B', 'FS2602C', 'FS2603A', 'FS2603B', 'FS2603C', 'FS2604A', 'FS2604B', 'FS2604C']; the other 65 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T065152Z-8af645': 6, 'r20261215T070644Z-0470d1': 1, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 45, 'r20261215T070159Z-686194': 7}, before {'r20261215T065152Z-8af645': 6, 'r20261215T070644Z-0470d1': 1, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 45, 'r20261215T070159Z-686194': 7}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== month 2025-12 (V1 equality, V2 other months untouched, V3 promotions, V4 corrections, audit)
+DAMAGE 2025-12 statements 9 promotions damaged ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2601B', 'FS2601A', 'FS2512C']
+[launch] LOCK ACQUIRED run=r20261215T071632Z-f548be origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2025-12: read window {'legacy_folders': ['2025-12', '2026-01'], 'new_from': '2025-12-01', 'new_to': '2026-01-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9160}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (9 run(s) already final)
+[pipeline] orders 2025-12: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 6523 = exports 6523 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2025-12 of lake.probe.order_line_exports: 6523 rows, snapshot 4890776683958448909
+[pipeline] replaced month 2025-12 of lake.probe.order_lines: 6523 rows (uncorrected), snapshot 6019352535492403022
+[pipeline] tagged pre_corrections_r20261215T071632Z-f548be = snapshot 6019352535492403022; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 6019352535492403022
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 6473622428582008275
+[pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 4638448122143175150
+[pipeline] replaced month 2025-12 of lake.probe.events: 136291 rows, snapshot 423703006982089666
+[pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.probe.rejected_rows: 0 rows, snapshot 2105517134056653920
+[pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 7 affected rows of lake.probe.promotion_performance, snapshot 2002411911124853599
+[launch] RELEASED run=r20261215T071632Z-f548be: succeeded; exit 0
+  launcher exit 0; wall time 143 s
+  stage orders: 74.4 s
+  stage events: 21.4 s
+  stage promotion_performance: 28.5 s
+PASS V1 2025-12 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2025-12 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2025-12 events n/h probe (136291, Decimal('930580222361460537256'))
+PASS V2 2025-12 data files of all other months identical (same file paths); month 2025-12 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2025-12 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2025-12 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2025-12'), ('succeeded', 'month', 'month', '2025-12')]; 7 equations (25 rows) balanced True scope ['month:2025-12']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2025-12) True; products/promotions not rewritten
+PASS V4 2025-12 Finance corrections: tag pre_corrections_r20261215T071632Z-f548be exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 54966.32; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2025-12 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2025-12) 7 ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; rewritten by this run ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T065152Z-8af645': 6, 'r20261215T070644Z-0470d1': 1, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T070159Z-686194': 3}, before {'r20261215T065152Z-8af645': 6, 'r20261215T070644Z-0470d1': 1, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T070159Z-686194': 3}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== V5 empty month 2026-10 ATTEMPT 1 (FAILED: defect 2, sum over zero order lines is NULL)
+INJECT order_line_exports 1
+INJECT order_lines 1
+[launch] LOCK ACQUIRED run=r20261215T072302Z-1caa0e origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 31 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2026-10: read window {'legacy_folders': ['2026-10', '2026-11'], 'new_from': '2026-10-01', 'new_to': '2026-11-07', 'margin_days': 7}; files {'legacy': 0, 'new': 3, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9195}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (10 run(s) already final)
+[pipeline] orders 2026-10: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 0 = exports 0 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2026-10 of lake.probe.order_line_exports: 0 rows, snapshot 8073377231748005832
+[pipeline] replaced month 2026-10 of lake.probe.order_lines: 0 rows (uncorrected), snapshot 3276171587259281782
+[pipeline] tagged pre_corrections_r20261215T072302Z-1caa0e = snapshot 3276171587259281782; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 3276171587259281782
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 6365627398359837786
+[pipeline] replaced (source = 'orders' AND period_month = '2026-10') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 8529645617543345044
+TypeError: unsupported operand type(s) for -: 'NoneType' and 'NoneType'
+[launch] RELEASED run=r20261215T072302Z-1caa0e: failed (job exit 1); exit 1
+  -> fix approved by the decision owner: coalesce(sum(...), 0) in line_totals
+
+==== V5 empty month 2026-10 (one stale copied order line injected into 2026-10 of lake.probe; must be removed)
+INJECT order_line_exports 1
+INJECT order_lines 1
+[launch] LOCK ACQUIRED run=r20261215T072708Z-0a8fc3 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 31 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2026-10: read window {'legacy_folders': ['2026-10', '2026-11'], 'new_from': '2026-10-01', 'new_to': '2026-11-07', 'margin_days': 7}; files {'legacy': 0, 'new': 3, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9195}; days without a new-layout folder []
+[pipeline] run log: back-filled [('r20261215T072302Z-1caa0e', 'failed')] (snapshot 1094060080666266302)
+[pipeline] orders 2026-10: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 0 = exports 0 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2026-10 of lake.probe.order_line_exports: 0 rows, snapshot 8929113794667635920
+[pipeline] replaced month 2026-10 of lake.probe.order_lines: 0 rows (uncorrected), snapshot 8021521759399220160
+[pipeline] tagged pre_corrections_r20261215T072708Z-0a8fc3 = snapshot 8021521759399220160; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 8021521759399220160
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 2904005516613015598
+[pipeline] replaced (source = 'orders' AND period_month = '2026-10') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 2500884455909736164
+[pipeline] replaced month 2026-10 of lake.probe.events: 46 rows, snapshot 1570310785139129307
+[pipeline] replaced source = 'clickstream' AND period_month = '2026-10' rows of lake.probe.rejected_rows: 0 rows, snapshot 6756726760365201570
+[pipeline] promotion_performance 2026-10: 0 affected promotion(s) []; the other 74 recomputed and identical to the stored rows (proved before writing)
+[pipeline] promotion_performance 2026-10: no promotion depends on 2026-10: table not written
+[launch] RELEASED run=r20261215T072708Z-0a8fc3: succeeded; exit 0
+PASS V1 2026-10 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2026-10 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2026-10 events n/h probe (46, Decimal('39352743805666279391'))
+PASS V2 2026-10 data files of all other months identical (same file paths); month 2026-10 files replaced: other partitions compared {'events': 24, 'order_line_exports': 24, 'order_lines': 24}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2026-10 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2026-10 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2026-10'), ('succeeded', 'month', 'month', '2026-10')]; 7 equations (25 rows) balanced True scope ['month:2026-10']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2026-10) True; products/promotions not rewritten
+PASS V4 2026-10 Finance corrections: tag pre_corrections_r20261215T072708Z-0a8fc3 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 0.00; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2026-10 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2026-10) 0 []; rewritten by this run []; the other 74 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T065152Z-8af645': 6, 'r20261215T070644Z-0470d1': 1, 'r20261215T071632Z-f548be': 7, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T070159Z-686194': 3}, before {'r20261215T065152Z-8af645': 6, 'r20261215T070644Z-0470d1': 1, 'r20261215T071632Z-f548be': 7, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T070159Z-686194': 3}); this run's commits on the table []; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== V6 guards ATTEMPT 1: 'selected file missing' did NOT stop (FAILED: defect 3, coverage built from the folders found)
+[launch] LOCK ACQUIRED run=r20261215T073149Z-391128 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 29 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2024-10: read window {'legacy_folders': ['2024-10', '2024-11'], 'new_from': '2024-10-01', 'new_to': '2024-11-07', 'margin_days': 7}; files {'legacy': 1, 'new': 0, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9196}; days without a new-layout folder []
+[pipeline] run log: back-filled [('r20261215T073137Z-f0c397', 'failed'), ('r20261215T073140Z-2fbcb1', 'failed'), ('r20261215T073145Z-c9afbe', 'failed')] (snapshot 1536084540297779680)
+[pipeline] orders 2024-10: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 2890 = exports 2890 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2024-10 of lake.probe.order_line_exports: 2890 rows, snapshot 5042590691613698024
+[pipeline] replaced month 2024-10 of lake.probe.order_lines: 2890 rows (uncorrected), snapshot 2854303181835486009
+[pipeline] tagged pre_corrections_r20261215T073149Z-391128 = snapshot 2854303181835486009; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 2854303181835486009
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 4527781085857914367
+[pipeline] replaced (source = 'orders' AND period_month = '2024-10') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 4283131455765298090
+[pipeline] replaced month 2024-10 of lake.probe.events: 64829 rows, snapshot 3524721196268038458
+[pipeline] replaced source = 'clickstream' AND period_month = '2024-10' rows of lake.probe.rejected_rows: 0 rows, snapshot 1356719918802564121
+[pipeline] promotion_performance 2024-10: 6 affected promotion(s) ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; the other 68 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 6 affected rows of lake.probe.promotion_performance, snapshot 1805112904155009883
+[launch] RELEASED run=r20261215T073149Z-391128: succeeded; exit 0
+  -> fix approved by the decision owner: coverage derived from the expected read window and the manifest
+
+==== V6 guards (re-run after the fix; each must stop before writing)
+  bad_month                pipeline.py: error: argument --month: '2025-13' is not a calendar month YYYY-MM [launch] RELEASED run=r20261215T073659Z-4a30ce: failed (job exit 2); exit 2 
+  outside_data             [pipeline] STOP (exit 11): month 2023-01 is outside the data (['2024-10']..['2026-10']): nothing to reprocess [launch] RELEASED run=r20261215T073701Z-319aae: failed (job exit 11); exit 11 
+  event_outside_window     [pipeline] STOP (exit 11): month 2024-10: 1 clickstream file(s) outside the read window (legacy ['2024-10', '2024-11'], new 2024-10-01..2024-11-07) may hold events of 2024-10; nothing read or written (P8-2). e.g. [('clickstream/year=2024/month=12/part-99999.parquet', '2024-10-01 00:01:06', '2024-10-31 23:57:45')] [launch] RELEASED run=r20261215T073706Z-6f1f18: failed (job exit 11); exit 11 
+  selected_file_missing    [pipeline] STOP (exit 10): month 2024-10: folder coverage differs from the manifest: listed but missing or not selected ['clickstream/year=2024/month=11/part-00000.parquet']; selected but not listed [] [launch] RELEASED run=r20261215T073711Z-641ea0: failed (job exit 10); exit 10 
+  selected_file_damaged    [pipeline] STOP (exit 10): month gate FAIL; files differing from the manifest ['clickstream/year=2024/month=11/part-00000.parquet']: nothing was written [launch] RELEASED run=r20261215T073716Z-033b4f: failed (job exit 10); exit 10 
+  lake.probe unchanged by the five guard runs: True
+
+==== repair of 2024-10 in lake.probe from the real data (it had been written short by the attempt-1 guard run)
+[launch] LOCK ACQUIRED run=r20261215T073752Z-da33f7 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 30 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2024-10: read window {'legacy_folders': ['2024-10', '2024-11'], 'new_from': '2024-10-01', 'new_to': '2024-11-07', 'margin_days': 7}; files {'legacy': 2, 'new': 0, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9196}; days without a new-layout folder []
+[pipeline] run log: back-filled [('r20261215T073659Z-4a30ce', 'failed'), ('r20261215T073701Z-319aae', 'failed'), ('r20261215T073706Z-6f1f18', 'failed'), ('r20261215T073711Z-641ea0', 'failed'), ('r20261215T073716Z-033b4f', 'failed')] (snapshot 7256500243923507147)
+[pipeline] orders 2024-10: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 2890 = exports 2890 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2024-10 of lake.probe.order_line_exports: 2890 rows, snapshot 5373798574894783874
+[pipeline] replaced month 2024-10 of lake.probe.order_lines: 2890 rows (uncorrected), snapshot 3755387730597928654
+[pipeline] tagged pre_corrections_r20261215T073752Z-da33f7 = snapshot 3755387730597928654; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 3755387730597928654
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 5045325478519830246
+[pipeline] replaced (source = 'orders' AND period_month = '2024-10') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 3723330716285400362
+[pipeline] replaced month 2024-10 of lake.probe.events: 65105 rows, snapshot 2331299799754426439
+[pipeline] replaced source = 'clickstream' AND period_month = '2024-10' rows of lake.probe.rejected_rows: 0 rows, snapshot 9125338193091885986
+[pipeline] promotion_performance 2024-10: 6 affected promotion(s) ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; the other 68 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 6 affected rows of lake.probe.promotion_performance, snapshot 5238955921785931618
+[launch] RELEASED run=r20261215T073752Z-da33f7: succeeded; exit 0
+PASS V1 2024-10 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2024-10 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2024-10 events n/h probe (65105, Decimal('-1900832315791409906186'))
+PASS V2 2024-10 data files of all other months identical (same file paths); month 2024-10 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2024-10 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2024-10 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2024-10'), ('succeeded', 'month', 'month', '2024-10')]; 7 equations (25 rows) balanced True scope ['month:2024-10']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2024-10) True; products/promotions not rewritten
+PASS V4 2024-10 Finance corrections: tag pre_corrections_r20261215T073752Z-da33f7 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 38237.94; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2024-10 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2024-10) 6 ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; rewritten by this run ['FS2410A', 'FS2410B', 'FS2410C', 'FS2411A', 'FS2411B', 'FS2411C']; the other 68 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T070644Z-0470d1': 1, 'r20261215T071632Z-f548be': 7, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T070159Z-686194': 3}, before {'r20261215T070644Z-0470d1': 1, 'r20261215T071632Z-f548be': 7, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T070159Z-686194': 3}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== V7 timing of the raw-file part of a month run (2025-12, no Spark)
+  GATETIME selection+footer guard 2.2 s; selected-file gate+SHA-256 0.8 s (66 selected files; 9,160 other clickstream files checked by footer statistics)
+
+==== V8a the same month twice (2025-12 again, no damage)
+[launch] LOCK ACQUIRED run=r20261215T074220Z-63c759 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 66 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2025-12: read window {'legacy_folders': ['2025-12', '2026-01'], 'new_from': '2025-12-01', 'new_to': '2026-01-07', 'margin_days': 7}; files {'legacy': 0, 'new': 38, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 9160}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (22 run(s) already final)
+[pipeline] orders 2025-12: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 6523 = exports 6523 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2025-12 of lake.probe.order_line_exports: 6523 rows, snapshot 7615212058354047416
+[pipeline] replaced month 2025-12 of lake.probe.order_lines: 6523 rows (uncorrected), snapshot 8403755414143708635
+[pipeline] tagged pre_corrections_r20261215T074220Z-63c759 = snapshot 8403755414143708635; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 8403755414143708635
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 3873681626386861774
+[pipeline] replaced (source = 'orders' AND period_month = '2025-12') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 561057784371543946
+[pipeline] replaced month 2025-12 of lake.probe.events: 136291 rows, snapshot 3358469780883529351
+[pipeline] replaced source = 'clickstream' AND period_month = '2025-12' rows of lake.probe.rejected_rows: 0 rows, snapshot 5419775898772718598
+[pipeline] promotion_performance 2025-12: 7 affected promotion(s) ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 7 affected rows of lake.probe.promotion_performance, snapshot 1360250904904080590
+[launch] RELEASED run=r20261215T074220Z-63c759: succeeded; exit 0
+  stage orders: 76.2 s
+  stage events: 25.4 s
+  stage promotion_performance: 33.4 s
+PASS V1 2025-12 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2025-12 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2025-12 events n/h probe (136291, Decimal('930580222361460537256'))
+PASS V2 2025-12 data files of all other months identical (same file paths); month 2025-12 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2025-12 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2025-12 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2025-12'), ('succeeded', 'month', 'month', '2025-12')]; 7 equations (25 rows) balanced True scope ['month:2025-12']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2025-12) True; products/promotions not rewritten
+PASS V4 2025-12 Finance corrections: tag pre_corrections_r20261215T074220Z-63c759 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 54966.32; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2025-12 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2025-12) 7 ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; rewritten by this run ['BLACKFRI25', 'FS2511C', 'FS2512A', 'FS2512B', 'FS2512C', 'FS2601A', 'FS2601B']; the other 67 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T070644Z-0470d1': 1, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T073752Z-da33f7': 6, 'r20261215T070159Z-686194': 3}, before {'r20261215T070644Z-0470d1': 1, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T065647Z-5df166': 6, 'r20261215T063807Z-310ede': 42, 'r20261215T073752Z-da33f7': 6, 'r20261215T070159Z-686194': 3}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== V8b month 2025-07 killed part-way (SIGTERM to the verified job PID, after the order tables committed, during events)
+  harness note: the first PID search matched both the job and its JVM, so the harness refused to kill (by design); the PID was then verified by hand and signalled
+[launch] LOCK ACQUIRED run=r20261215T074657Z-6685d6 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 2429 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2025-07: read window {'legacy_folders': ['2025-07', '2025-08'], 'new_from': '2025-07-01', 'new_to': '2025-08-07', 'margin_days': 7}; files {'legacy': 1, 'new': 2400, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 6797}; days without a new-layout folder []
+[pipeline] run log: back-fill found nothing to add (23 run(s) already final)
+[pipeline] orders 2025-07: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 3668 = exports 3668 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2025-07 of lake.probe.order_line_exports: 3668 rows, snapshot 9122714569603432712
+[pipeline] replaced month 2025-07 of lake.probe.order_lines: 3668 rows (uncorrected), snapshot 7387019984830066864
+[pipeline] tagged pre_corrections_r20261215T074657Z-6685d6 = snapshot 7387019984830066864; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 7387019984830066864
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 89947816811163664
+[pipeline] replaced (source = 'orders' AND period_month = '2025-07') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 4244447809558750037
+[launch] RELEASED run=r20261215T074657Z-6685d6: failed (job exit 143, a reserved code; launcher returns 71); exit 71
+  lake.probe snapshot ids before the kill: {'events': 3358469780883529351, 'order_line_exports': 7615212058354047416, 'order_lines': 8403755414143708635, 'rejected_rows': 5419775898772718598, 'correction_list': 3873681626386861774, 'promotion_performance': 1360250904904080590, 'products': 5573206803196215526, 'promotions': 8882130210834765855}
+PASS V8b-after-kill row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+SNAPS {'products': 5573206803196215526, 'promotions': 8882130210834765855, 'correction_list': 89947816811163664, 'events': 3358469780883529351, 'order_line_exports': 9122714569603432712, 'order_lines': 7387019984830066864, 'rejected_rows': 4244447809558750037, 'promotion_performance': 1360250904904080590}
+DONE PASS
+
+==== V8c the next run after the kill (back-fills the killed run as failed, finishes the month)
+[launch] LOCK ACQUIRED run=r20261215T075045Z-440d54 origin=terminal job=pipeline.py
+[pipeline] gate PASS (exit 0): 2429 selected files, 0 failures, 0 value problems; integrity: 0 file(s) differ from the manifest
+[pipeline] month 2025-07: read window {'legacy_folders': ['2025-07', '2025-08'], 'new_from': '2025-07-01', 'new_to': '2025-08-07', 'margin_days': 7}; files {'legacy': 1, 'new': 2400, 'orders': 25, 'reference': 3, 'other_clickstream_checked_by_footer': 6797}; days without a new-layout folder []
+[pipeline] run log: back-filled [('r20261215T074657Z-6685d6', 'failed')] (snapshot 8681037303102464878)
+[pipeline] orders 2025-07: all months checked {'raw': 106023, 'exports': 106023, 'lines': 101727, 'rejected': 0}; month slice: raw 3668 = exports 3668 + rejected 0; corrections in the month 0 (of 28 applicable), discount to move 0
+[pipeline] replaced month 2025-07 of lake.probe.order_line_exports: 3668 rows, snapshot 6420721055660949090
+[pipeline] replaced month 2025-07 of lake.probe.order_lines: 3668 rows (uncorrected), snapshot 7766842161909067232
+[pipeline] tagged pre_corrections_r20261215T075045Z-440d54 = snapshot 7766842161909067232; MERGE applied 0 corrections (none in the month: no MERGE), snapshot 7766842161909067232
+[pipeline] replaced lake.probe.correction_list: 35 rows with match_status, snapshot 7820389768595683171
+[pipeline] replaced (source = 'orders' AND period_month = '2025-07') OR source = 'corrections' rows of lake.probe.rejected_rows: 0 + 7 rows, snapshot 2496058616446451068
+[pipeline] replaced month 2025-07 of lake.probe.events: 80018 rows, snapshot 8685296209419763211
+[pipeline] replaced source = 'clickstream' AND period_month = '2025-07' rows of lake.probe.rejected_rows: 0 rows, snapshot 7496008006661483964
+[pipeline] promotion_performance 2025-07: 6 affected promotion(s) ['FS2506C', 'FS2507A', 'FS2507B', 'FS2507C', 'FS2508A', 'FS2508B']; the other 68 recomputed and identical to the stored rows (proved before writing)
+[pipeline] MERGE updated 6 affected rows of lake.probe.promotion_performance, snapshot 1716771214986715448
+[launch] RELEASED run=r20261215T075045Z-440d54: succeeded; exit 0
+  stage orders: 74.7 s
+  stage events: 52.2 s
+  stage promotion_performance: 26.1 s
+PASS V8c row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+SNAPS {'products': 5573206803196215526, 'promotions': 8882130210834765855, 'correction_list': 7820389768595683171, 'events': 8685296209419763211, 'order_line_exports': 6420721055660949090, 'order_lines': 7766842161909067232, 'rejected_rows': 7496008006661483964, 'promotion_performance': 1716771214986715448}
+DONE PASS
+PASS V1 2025-07 row-for-row probe = full rebuild (lake.kk), all 8 data tables: {'products': '1,200 rows, diff 0+0', 'promotions': '74 rows, diff 0+0', 'correction_list': '35 rows, diff 0+0', 'events': '2,156,831 rows, diff 0+0', 'order_line_exports': '106,023 rows, diff 0+0', 'order_lines': '101,727 rows, diff 0+0', 'rejected_rows': '8,249 rows, diff 0+0', 'promotion_performance': '74 rows, diff 0+0'}
+PASS V1 2025-07 monthly checksums equal the full rebuild: months compared per table: events 25; mismatching {'events': [], 'order_line_exports': [], 'order_lines': [], 'rejected_rows': []}; month 2025-07 events n/h probe (80018, Decimal('106801654861063093729'))
+PASS V2 2025-07 data files of all other months identical (same file paths); month 2025-07 files replaced: other partitions compared {'events': 24, 'order_line_exports': 23, 'order_lines': 23}, identical {'events': True, 'order_line_exports': True, 'order_lines': True}; month 2025-07 replaced {'events': True, 'order_line_exports': True, 'order_lines': True}
+PASS V1 2025-07 audit: run log and month-scoped reconciliation: events [('started', 'month', 'month', '2025-07'), ('succeeded', 'month', 'month', '2025-07')]; 7 equations (25 rows) balanced True scope ['month:2025-07']; snapshot_ids ['correction_list', 'events', 'order_line_exports', 'order_lines', 'promotion_performance', 'reconciliation_log', 'rejected_rows'] all carry run_id (monthly ones kk.month=2025-07) True; products/promotions not rewritten
+PASS V4 2025-07 Finance corrections: tag pre_corrections_r20261215T075045Z-440d54 exists True; month lines corrected at tag 0 -> now 0 (expected 0); discount moved 0.00 (expected 0.00); originals kept: discount_ghs_original sum 87757.27; corrected lines in the whole table 28; correction_list {'applied': 28, 'unmatched': 5, 'duplicate_identical': 2}
+PASS V3 2025-07 promotion performance: affected recalculated, unaffected unchanged: independently expected affected (window or a baseline day in 2025-07) 6 ['FS2506C', 'FS2507A', 'FS2507B', 'FS2507C', 'FS2508A', 'FS2508B']; rewritten by this run ['FS2506C', 'FS2507A', 'FS2507B', 'FS2507C', 'FS2508A', 'FS2508B']; the other 68 rows identical to before the run, incl. their earlier run id (0 differences; run ids of those rows now {'r20261215T070644Z-0470d1': 1, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T063807Z-310ede': 42, 'r20261215T073752Z-da33f7': 6, 'r20261215T074220Z-63c759': 7, 'r20261215T070159Z-686194': 3}, before {'r20261215T070644Z-0470d1': 1, 'r20261215T071121Z-cfc2d1': 9, 'r20261215T063807Z-310ede': 42, 'r20261215T073752Z-da33f7': 6, 'r20261215T074220Z-63c759': 7, 'r20261215T070159Z-686194': 3}); this run's commits on the table ['overwrite']; all 74 equal the full rebuild (V1 above)
+DONE PASS
+
+==== timing summary (dev; wall time = whole launcher run)
+  month 2024-10  run r20261215T065152Z-8af645  wall 160 s
+  month 2025-07  run r20261215T065647Z-5df166  wall 175 s
+  month 2025-11  run r20261215T070159Z-686194  wall 151 s
+  month 2026-02  run r20261215T070644Z-0470d1  wall 143 s
+  month 2026-03  run r20261215T071121Z-cfc2d1  wall 148 s
+  month 2025-12  run r20261215T071632Z-f548be  wall 143 s
+  V8a 2025-12 again  run r20261215T074220Z-63c759  wall 158 s
+  V8c 2025-07 after the kill  run r20261215T075045Z-440d54  wall 178 s

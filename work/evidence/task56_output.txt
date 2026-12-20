@@ -1,0 +1,131 @@
+Task 5.6 evidence: lake.kk.reconciliation_log and lake.kk.pipeline_runs (run log, rules K1-K2), dev data, 2026-12-14
+Design and test plan approved on 2026-12-14 with clarifications K1 (what a succeeded row records) and K2 (how a dead run is recognised); this file is the test record.
+Copied from the harness files in /tmp/kk_56 BEFORE clean-up. Spark INFO/WARN lines omitted; no token values.
+
+A. V1 RUN-LOG RULES (lake.probe only; fake launcher records in /tmp/kk_56/records; started through launch.py)
+[launch] LOCK ACQUIRED run=r20261214T155614Z-33297c origin=terminal job=v1_runlog.py
+PASS V1 K2 classification: {'tA': ('succeeded', 'launcher_record', 0), 'tB': ('failed', 'launcher_record', 11), 'tC': ('stopped', 'launcher_record', 143), 'tD': ('abandoned', 'launcher_record', None), 'tE': ('abandoned', 'launcher_record', None), 'tF': ('failed', 'launcher_record', 0)}; active left alone ['tG']
+PASS V1 K2 exit 0 with started but no succeeded: finished without recording success (launcher outcome: succeeded)
+PASS V1 K2 idempotent: second back-fill added 0 rows, snapshots 2 -> 2; runs with >1 final event 0
+PASS V1 unreadable record stops: unreadable launcher record /tmp/kk_56/bad/x.json: Expecting property name enclosed in double quotes: line 1 column 2 (ch
+PASS V1 read-back mismatch stops: exit 11; events ['started', 'failed']; read-back check failed: planned vs committed {'fake_data': (4, 3)}; balanced True. Data are committed; the run
+PASS V1 unbalanced equation stops: exit 11; unbalanced rows stored 2
+PASS V1 K1 succeeded snapshot_ids: {'fake_data': 1886630282037277030, 'reconciliation_log': 588417594707146723}; contains a pipeline_runs snapshot: False
+V1 PASS
+[launch] RELEASED run=r20261214T155614Z-33297c: succeeded; exit 0
+
+B. V5 CONTROLLED STOP AND GATE FAILURE (lake.probe; KK_DATA_ROOT = symlinked copies of dev in /tmp)
+  case gatefail (promotions.csv removed):
+    [launch] LOCK ACQUIRED run=r20261214T155655Z-7b2726 origin=terminal job=pipeline.py
+    [pipeline] run r20261214T155655Z-7b2726: raw-schema gate on /tmp/kk_56/gatefail/dev ...
+    [pipeline] gate FAIL (exit 10): 9225 files, 2 failures, 0 value problems
+    [pipeline]   gate failure: ('<promotions>', 'required source has no valid file')
+    [pipeline]   gate failure: ('<manifest>', 'file list differs from manifest: 0 extra, 1 missing')
+    [pipeline] STOP (exit 10): raw-schema gate FAIL: nothing was written
+    [launch] RELEASED run=r20261214T155655Z-7b2726: failed (job exit 10); exit 10
+  case stop, first attempt: failed for the wrong reason (my harness). pyarrow read_table on a key=value path added an export_date column
+  to the rewritten file (the trap already recorded in Task 5.1); the gate correctly rejected it:
+    [launch] LOCK ACQUIRED run=r20261214T155714Z-3867c7 origin=terminal job=pipeline.py
+    [pipeline] run r20261214T155714Z-3867c7: raw-schema gate on /tmp/kk_56/stop/dev ...
+    [pipeline] gate FAIL (exit 10): 9226 files, 1 failures, 0 value problems
+    [pipeline]   gate failure: ('orders/export_date=2025-10-02/part-00000.parquet', "does not match any known format; closest is orders_v2: unexpected column(s) ['export_date']")
+    [pipeline] STOP (exit 10): raw-schema gate FAIL: nothing was written
+    [launch] RELEASED run=r20261214T155714Z-3867c7: failed (job exit 10); exit 10
+  case stop, re-run (file rewritten with ParquetFile, no folder discovery; one app line moved into guard hour G1):
+    [launch] LOCK ACQUIRED run=r20261214T155746Z-81c894 origin=terminal job=pipeline.py
+    [pipeline] run r20261214T155746Z-81c894: raw-schema gate on /tmp/kk_56/stop/dev ...
+    [pipeline] gate PASS (exit 0): 9226 files, 0 failures, 0 value problems
+    [pipeline] run log: back-filled [('r20261214T155655Z-7b2726', 'failed'), ('r20261214T155714Z-3867c7', 'failed')] (snapshot 3410443800908923145)
+    [pipeline] run log: started recorded in lake.probe.pipeline_runs
+    [pipeline] run log: failed recorded (exit 11)
+    [pipeline] STOP (exit 11): orders: 1 app line(s) inside a clock-boundary guard hour (C2), e.g. [{'order_id': 'KK-1022504', 'line_no': 1, 'order_ts': datetime.datetime(2025, 3, 1, 0, 30), 'src_file': 'orders/export_date=2025-10-02/part-00000.parquet'}]
+    [launch] RELEASED run=r20261214T155746Z-81c894: failed (job exit 11); exit 11
+PASS V5 controlled stop and gate failure: stop run [('started', 'job', None), ('failed', 'job', 11)]; gate-failure runs (back-filled by the next run) [('failed', 'launcher_record', 10)] / [('failed', 'launcher_record', 10)]; equation rows of the stop run 0; probe tables ['fake_data', 'pipeline_runs', 'reconciliation_log']
+
+C. V2 REAL RUNS ON lake.kk (reference, orders, events)
+  -- reference
+  [launch] LOCK ACQUIRED run=r20261214T155914Z-1fbb54 origin=terminal job=pipeline.py
+  [pipeline] run log: back-filled [('r20261214T144438Z-d26297', 'succeeded'), ('r20261214T144604Z-295492', 'succeeded'), ('r20261214T151036Z-deefd1', 'succeeded'), ('r20261214T151613Z-e0e425', 'succeeded'), ('r20261214T153606Z-372eeb', 'succeeded'), ('r20261214T153850Z-8fd66b', 'succeeded')] (snapshot 8404384418113835585)
+  [pipeline] run log: started recorded in lake.kk.pipeline_runs
+  [pipeline] reconciliation (read back from committed snapshots): raw = products + rejected: 1200 = 1200 + 0 OK; raw = promotions + rejected: 74 = 74 + 0 OK; raw = correction_list: 35 = 35 OK; snapshot 7839157649247730042
+  [pipeline] run log: succeeded recorded with snapshots {'products': 3699920314591485640, 'promotions': 2362122679070944077, 'correction_list': 580249348070274666, 'reconciliation_log': 7839157649247730042}
+  [launch] RELEASED run=r20261214T155914Z-1fbb54: succeeded; exit 0
+    launcher exit 0; wall time 65 s
+  -- orders
+  [launch] LOCK ACQUIRED run=r20261214T160018Z-ec99e8 origin=terminal job=pipeline.py
+  [pipeline] run log: back-fill found nothing to add (7 run(s) already final)
+  [pipeline] run log: started recorded in lake.kk.pipeline_runs
+  [pipeline] reconciliation (read back from committed snapshots): raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; snapshot 7087139764594594497
+  [pipeline] run log: succeeded recorded with snapshots {'order_line_exports': 7569735010012153792, 'order_lines': 2830657346663951112, 'rejected_rows': 3237421769311776610, 'reconciliation_log': 7087139764594594497}
+  [launch] RELEASED run=r20261214T160018Z-ec99e8: succeeded; exit 0
+    launcher exit 0; wall time 75 s
+  -- events
+  [launch] LOCK ACQUIRED run=r20261214T160134Z-f469d7 origin=terminal job=pipeline.py
+  [pipeline] run log: back-fill found nothing to add (8 run(s) already final)
+  [pipeline] run log: started recorded in lake.kk.pipeline_runs
+  [pipeline] reconciliation (read back from committed snapshots): raw = events + rejected: 2165073 = 2156831 + 8242 + 0 + 0 OK; snapshot 228185945248274971
+  [pipeline] run log: succeeded recorded with snapshots {'events': 5239195060038386970, 'rejected_rows': 8379917322218292389, 'reconciliation_log': 228185945248274971}
+  [launch] RELEASED run=r20261214T160134Z-f469d7: succeeded; exit 0
+    launcher exit 0; wall time 244 s
+
+D. V2-V4 VERIFICATION (read-only; independent counts from Parquet footers, the csv module and the current tables)
+PASS V2 equations reference: 9 rows, all balanced True; curated=35; flagged/duplicate_identical=2; raw=35; curated=1,200; raw=1,200; rejected=0; curated=74; raw=74; rejected=0
+PASS V2 events and K1 reference: [('started', 'job'), ('succeeded', 'job')]; snapshot_ids ['correction_list', 'products', 'promotions', 'reconciliation_log'] each tagged with this run True; pipeline_runs snapshot included False; rules {"catalogue_sha256": "698946d2e755935f2808a801b19f9bb742460a557872f72e604217afcc679cb1"}
+PASS V2 equations orders: 7 rows, all balanced True; curated=101,727; history=106,023; superseded=4,296; history=106,023; raw=106,023; rejected/customer_id_unparseable=0; rejected/null_required_field=0
+PASS V2 events and K1 orders: [('started', 'job'), ('succeeded', 'job')]; snapshot_ids ['order_line_exports', 'order_lines', 'reconciliation_log', 'rejected_rows'] each tagged with this run True; pipeline_runs snapshot included False; rules {"clock_correction": "on", "clock_window": "[2025-03-01 00:00:00, 2026-05-01 00:00:00) app -1h", "latest_copy_rule": "latest exported_at wins (Q9)"}
+PASS V2 equations events: 5 rows, all balanced True; curated=2,156,831; raw=2,165,073; rejected/duplicate_event_identical=8,242; rejected/null_required_field=0; rejected/price_unconvertible=0
+PASS V2 events and K1 events: [('started', 'job'), ('succeeded', 'job')]; snapshot_ids ['events', 'reconciliation_log', 'rejected_rows'] each tagged with this run True; pipeline_runs snapshot included False; rules {"duplicate_rule": "earliest arrival, then lowest path, then lowest row index (item A)"}
+PASS V3 raw counts: stored {'orders': 106023, 'clickstream': 2165073, 'products': 1200, 'promotions': 74, 'corrections': 35} = independent {'products': 1200, 'promotions': 74, 'corrections': 35, 'orders': 106023, 'clickstream': 2165073}
+PASS V3 current tables: {'products': 1200, 'promotions': 74, 'correction_list': 35, 'events': 2156831, 'order_line_exports': 106023, 'order_lines': 101727}; rejected_rows {('clickstream', 'duplicate_event_identical'): 8242}; superseded by exported_at (a different join from the job's) 4296
+PASS V4 back-fill of earlier runs: 6 back-filled as succeeded (launcher_record): ['r20261214T144438Z-d26297', 'r20261214T144604Z-295492', 'r20261214T151036Z-deefd1', 'r20261214T151613Z-e0e425', 'r20261214T153606Z-372eeb', 'r20261214T153850Z-8fd66b']; events per new run [2, 2, 2]; runs in table 9; probe test runs absent
+VERIFY PASS
+
+E. V6 RE-RUN OF ORDERS AND V7 CONTENTS (read-only checks)
+  log-table snapshots before the re-run (pipeline_runs, reconciliation_log): 7795003062121876067 228185945248274971
+  [launch] LOCK ACQUIRED run=r20261214T160700Z-65f2c4 origin=terminal job=pipeline.py
+  [pipeline] run log: back-fill found nothing to add (9 run(s) already final)
+  [pipeline] run log: started recorded in lake.kk.pipeline_runs
+  [pipeline] reconciliation (read back from committed snapshots): raw = order_line_exports + rejected: 106023 = 106023 + 0 + 0 OK; order_line_exports = order_lines + superseded: 106023 = 101727 + 4296 OK; snapshot 3034389758503673828
+  [pipeline] run log: succeeded recorded with snapshots {'order_line_exports': 4905692601258755185, 'order_lines': 9018808227097768679, 'rejected_rows': 7787827654190091419, 'reconciliation_log': 3034389758503673828}
+  [launch] RELEASED run=r20261214T160700Z-65f2c4: succeeded; exit 0
+    launcher exit 0; wall time 75 s
+PASS V6 re-run data order_line_exports: 106023 rows; differing from the first 5.6 run 0 + 0
+PASS V6 re-run data order_lines: 101727 rows; differing from the first 5.6 run 0 + 0
+PASS V6 append only: new pipeline_runs rows [('succeeded', 'job'), ('started', 'job')] (no back-fill); new reconciliation_log rows 7, balanced True; earlier rows changed 0
+PASS V6 log tables only ever appended: snapshot operations {'pipeline_runs': ['append'], 'reconciliation_log': ['append']}
+PASS V7 contents products: 1200 rows; differing from before Task 5.6 (snapshot 7673136796654408618): 0 + 0
+PASS V7 contents promotions: 74 rows; differing from before Task 5.6 (snapshot 2739639801718425960): 0 + 0
+PASS V7 contents correction_list: 35 rows; differing from before Task 5.6 (snapshot 7437139838676131352): 0 + 0
+PASS V7 contents events: 2156831 rows; differing from before Task 5.6 (snapshot 3187541212971755282): 0 + 0
+PASS V7 contents order_line_exports: 106023 rows; differing from before Task 5.6 (snapshot 6022575699615246464): 0 + 0
+PASS V7 contents order_lines: 101727 rows; differing from before Task 5.6 (snapshot 8172036977905744763): 0 + 0
+PASS V7 contents rejected_rows: 8242 rows; differing from before Task 5.6 (snapshot 4810895528944129195): 0 + 0
+INFO lake.kk tables: ['correction_list', 'events', 'order_line_exports', 'order_lines', 'pipeline_runs', 'products', 'promotions', 'reconciliation_log', 'rejected_rows']
+V67 PASS
+
+F. CLEAN-UP AND V7 FINAL STATE (16:10 UTC)
+  [launch] LOCK ACQUIRED run=r20261214T161012Z-4fb7a2 origin=terminal job=cleanup_probe.py
+  CLEANUP dropped ['reconciliation_log', 'pipeline_runs', 'fake_data'] and namespace lake.probe; namespaces now ['kk']
+  [launch] RELEASED run=r20261214T161012Z-4fb7a2: succeeded; exit 0
+  warehouse namespaces now: kk 
+  kept (the 4 real lake.kk runs): event logs local-1797263980241 (1fbb54) local-1797264038251 (ec99e8) local-1797264113574 (f469d7) local-1797264439553 (65f2c4)
+  removed test event log local-1797263779713
+  removed test event log local-1797263888620
+  removed test event log local-1797263932335
+  removed test event log local-1797264353744
+  removed test event log local-1797264413892
+  removed test event log local-1797264499883
+  removed test event log local-1797264617772
+  event logs now 23 (19 before Task 5.6 + 4 kept)
+  removed test run files r20261214T155614Z-33297c (.json, .log): lake.probe test or clean-up run
+  removed test run files r20261214T155655Z-7b2726 (.json, .log): lake.probe test or clean-up run
+  removed test run files r20261214T155714Z-3867c7 (.json, .log): lake.probe test or clean-up run
+  removed test run files r20261214T155746Z-81c894 (.json, .log): lake.probe test or clean-up run
+  removed test run files r20261214T161012Z-4fb7a2 (.json, .log): lake.probe test or clean-up run
+  run files now: 20 (12 before + 8 for the 4 real runs)
+  lock file present, LOCK FREE
+  raw manifest OK: 9226 files; manifest file 2d4a603ce0557fb5
+  __pycache__ under work/jobs: 0
+  /tmp/kk_56 removed: yes; kk items in /tmp: 0
+  docker-compose.yml 3d0aa190f139b290, spark-defaults.conf b03f5f1063422843, .env mtime 2026-12-12 11:40:55 (checked from the host)
+  Git: 0 commits, 0 staged, 8 untracked entries, 0 other changes

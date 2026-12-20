@@ -1,0 +1,71 @@
+created cases under /tmp/kk_51 : ['A_renamed', 'B_type', 'C_values', 'D_unknown', 'clean']
+
+===== case clean
+$ python check_raw_schemas.py --root /tmp/kk_51/clean
+Raw-schema gate | root /tmp/kk_51/clean | files found 7 | classified 7
+  clickstream_legacy   files      1 rows      64,829
+  clickstream_new      files      1 rows          26
+  orders_v1            files      1 rows       2,890 | export_date 2024-11-02 .. 2024-11-02
+  orders_v2            files      1 rows       3,668 | export_date 2025-08-02 .. 2025-08-02
+  products             files      1 rows       1,200
+  promotions           files      1 rows          74
+  corrections          files      1 rows          35
+RESULT PASS
+exit code 0
+
+===== case A_renamed
+$ python check_raw_schemas.py --root /tmp/kk_51/A_renamed
+Raw-schema gate | root /tmp/kk_51/A_renamed | files found 7 | classified 6
+  clickstream_new      files      1 rows          26
+  orders_v1            files      1 rows       2,890 | export_date 2024-11-02 .. 2024-11-02
+  orders_v2            files      1 rows       3,668 | export_date 2025-08-02 .. 2025-08-02
+  products             files      1 rows       1,200
+  promotions           files      1 rows          74
+  corrections          files      1 rows          35
+  FAIL clickstream/year=2024/month=10/part-00000.parquet: does not match any known format; closest is clickstream_legacy: missing column(s) ['price_ghs']; unexpected column(s) ['price_cedis', 'year', 'month']
+RESULT FAIL
+exit code 1
+
+===== case B_type
+$ python check_raw_schemas.py --root /tmp/kk_51/B_type
+Raw-schema gate | root /tmp/kk_51/B_type | files found 7 | classified 6
+  clickstream_legacy   files      1 rows      64,829
+  clickstream_new      files      1 rows          26
+  orders_v1            files      1 rows       2,890 | export_date 2024-11-02 .. 2024-11-02
+  products             files      1 rows       1,200
+  promotions           files      1 rows          74
+  corrections          files      1 rows          35
+  FAIL orders/export_date=2025-08-02/part-00000.parquet: does not match any known format; closest is orders_v2: unexpected column(s) ['export_date']; column 'unit_price_ghs': expected type decimal128(12, 2), found double
+RESULT FAIL
+exit code 1
+
+===== case C_values
+$ python check_raw_schemas.py --root /tmp/kk_51/C_values
+Raw-schema gate | root /tmp/kk_51/C_values | files found 7 | classified 5
+  clickstream_legacy   files      1 rows      64,829
+  orders_v1            files      1 rows       2,890 | export_date 2024-11-02 .. 2024-11-02
+  products             files      1 rows       1,200
+  promotions           files      1 rows          74
+  corrections          files      1 rows          35
+  FAIL clickstream/ingest_date=2025-07-14/mb-00000.parquet: does not match any known format; closest is clickstream_new: unexpected column(s) ['ingest_date']
+  FAIL orders/export_date=2025-08-02/part-00000.parquet: does not match any known format; closest is orders_v2: unexpected column(s) ['export_date']
+  VALUE corrections/finance_corrections.csv [corrections] column 'raised_on' rule date: 1 value(s) break it, e.g. ["line 2: '2026-13-45'"]
+  VALUE corrections/finance_corrections.csv [corrections] column 'line_no' rule int: 1 value(s) break it, e.g. ["line 3: 'two'"]
+  VALUE reference/promotions.csv [promotions] column 'starts_at_local' rule datetime: 1 value(s) break it, e.g. ["line 2: '2024/10/07 20:00'"]
+RESULT FAIL
+exit code 1
+
+===== case D_unknown
+$ python check_raw_schemas.py --root /tmp/kk_51/D_unknown
+Raw-schema gate | root /tmp/kk_51/D_unknown | files found 9 | classified 7
+  clickstream_legacy   files      1 rows      64,829
+  clickstream_new      files      1 rows          26
+  orders_v1            files      1 rows       2,890 | export_date 2024-11-02 .. 2024-11-02
+  orders_v2            files      1 rows       3,668 | export_date 2025-08-02 .. 2025-08-02
+  products             files      1 rows       1,200
+  promotions           files      1 rows          74
+  corrections          files      1 rows          35
+  FAIL clickstream/README.txt: unknown file or location (not a known raw source)
+  FAIL clickstream/ingest_date=2026-02-30/mb-00000.parquet: folder value ingest_date=2026-02-30 is not a real date
+RESULT FAIL
+exit code 1
