@@ -6,6 +6,7 @@ Usage: python probe_w4_launcher.py --origin <terminal|jupyter> --run <id> -- <jo
 4. Starts spark-submit with the locked file descriptor inherited (pass_fds), so the JVM holds the same lock.
 5. Forwards SIGTERM to its process group; exits with the child's code. Never deletes the lock file."""
 
+import argparse
 import datetime
 import fcntl
 import json
@@ -15,8 +16,12 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-LOCK = "/home/jovyan/lake/locks/kk_writer.lock"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jobs"))
+from kk import config  # noqa: E402
+
+LOCK = str(config.LOCK_PATH)
 JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "probe_w4_job.py")
 
 
@@ -24,8 +29,12 @@ def say(*a):
     print(f"[launcher pid={os.getpid()} pgid={os.getpgrp()} t={time.time():.3f}]", *a, flush=True)
 
 
-args = sys.argv[1:]
-origin, run, job = args[args.index("--origin") + 1], args[args.index("--run") + 1], args[args.index("--") + 1 :]
+parser = argparse.ArgumentParser(description="W4 probe launcher (prototype).")
+parser.add_argument("--origin", required=True, choices=("terminal", "jupyter"))
+parser.add_argument("--run", required=True, help="run id written into the owner details")
+parser.add_argument("job", nargs="+", help="after --: job mode and its arguments")
+args = parser.parse_args()
+origin, run, job = args.origin, args.run, args.job
 try:
     os.setsid()
 except PermissionError:
@@ -34,7 +43,8 @@ fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o644)
 try:
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
-    owner = json.loads(open(LOCK).read() or "{}")
+    with open(LOCK) as lock_file:
+        owner = json.loads(lock_file.read() or "{}")
     owner.pop("token", None)
     say("BUSY; current owner details (clue only):", json.dumps(owner))
     sys.exit(75)
@@ -60,7 +70,7 @@ child = subprocess.Popen(
 say("SPAWNED spark-submit (becomes the driver JVM) pid", child.pid)
 
 
-def on_term(sig, frm):
+def on_term(signum, frame):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     say("SIGTERM received; forwarding SIGTERM to process group", os.getpgrp())
     os.killpg(os.getpgrp(), signal.SIGTERM)

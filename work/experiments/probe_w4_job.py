@@ -9,8 +9,12 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
-LOCK, NS, T = "/home/jovyan/lake/locks/kk_writer.lock", "lake.probe", "lake.probe.w4_writes"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jobs"))
+from kk import config  # noqa: E402
+
+LOCK, NS, T = str(config.LOCK_PATH), "lake.probe", "lake.probe.w4_writes"
 mode, a = sys.argv[1], sys.argv[2:]
 
 
