@@ -1,0 +1,51 @@
+# Kloud Kart Module 5A - what Git must NOT track.
+# Ignoring a file only stops Git from recording it. It never deletes or
+# modifies it, and it does NOT stop OneDrive from syncing it.
+
+# --- Secrets ------------------------------------------------------------
+# .env holds JUPYTER_TOKEN. Ignored in every folder; the template stays tracked.
+.env
+.env.*
+!.env.example
+
+# --- Generated raw exports (evidence; they live in the kk-data volume) ----
+# Guards in case a copy or sample is ever placed in the shared work folder.
+# The generator script itself (generate_history.py) stays tracked.
+*.parquet
+work/data/
+work/**/clickstream/
+work/**/orders/
+work/**/reference/
+work/**/corrections/
+
+# --- Iceberg / Spark runtime output (belongs in the kk-lake volume) -------
+*.avro
+*.orc
+*.crc
+*.metadata.json
+warehouse/
+spark-warehouse/
+spark-events/
+metastore_db/
+derby.log
+checkpoint/
+checkpoints/
+
+# --- Python and notebook clutter -----------------------------------------
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.venv/
+venv/
+
+# --- Editor / OS files ---------------------------------------------------
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Private (never pushed) -----------------------------------------------
+# Course materials and private notes.
+personal/
