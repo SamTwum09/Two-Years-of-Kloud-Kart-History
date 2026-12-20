@@ -287,6 +287,53 @@ def current_snapshot(spark, table):
     return rows[0][0]
 
 
+def published_versions(succeeded_runs):
+    """(run_id, {table: snapshot_id}) from successful runs' (run_id, stage, mode, snapshot_ids) in time order.
+
+    A full rebuild of every stage sets every table; a later month or single-stage run replaces only the tables it wrote.
+    Runs that did not succeed are not listed, so their part-written tables are never chosen. (None, {}) if there has
+    been no successful full rebuild.
+    """
+    run_id, versions = None, {}
+    for this_run, stage, mode, snapshot_ids in succeeded_runs:
+        if stage == "all" and mode == "full":
+            versions = {}
+        elif not versions:
+            continue
+        run_id = this_run
+        versions.update(json.loads(snapshot_ids))
+    return run_id, versions
+
+
+def pin_published_run(spark, namespace=config.NAMESPACE):
+    """For a report session (ADR-002): temporary views pinned_<table>, all as of the last successful run.
+
+    The run log is the publication pointer: each successful run records its tables' snapshot ids in one commit. Stops
+    with an error, creating no view, if a recorded snapshot has been expired; it never falls back to the current table.
+    Read-only, takes no lock. Returns the run id.
+    """
+    base = f"{config.CATALOG}.{namespace}"
+    spark.sql(f"REFRESH TABLE {base}.pipeline_runs")
+    rows = spark.sql(
+        f"SELECT run_id, stage, mode, snapshot_ids FROM {base}.pipeline_runs "
+        f"WHERE event = 'succeeded' ORDER BY event_at"
+    ).collect()
+    run_id, versions = published_versions(tuple(r) for r in rows)
+    if not versions:
+        raise RuntimeError(f"{base} has no successful full rebuild to read from")
+    missing = []
+    for table, snapshot in versions.items():
+        spark.sql(f"REFRESH TABLE {base}.{table}")
+        if not spark.sql(f"SELECT 1 FROM {base}.{table}.snapshots WHERE snapshot_id = {snapshot}").collect():
+            missing.append(f"{table} ({snapshot})")
+    if missing:
+        raise RuntimeError(f"run {run_id} can't be read: snapshot expired for {', '.join(missing)}")
+    for table, snapshot in versions.items():
+        source = f"{base}.{table} VERSION AS OF {snapshot}"
+        spark.sql(f"CREATE OR REPLACE TEMP VIEW pinned_{table} AS SELECT * FROM {source}")
+    return run_id
+
+
 def append_rows(spark, table, df, declared, run_id):
     """APPEND rows to an append-only Iceberg table in ONE commit tagged with the run (reconciliation_log,
     pipeline_runs). Same schema checks as replace_table; existing rows are never touched. Returns the new snapshot id."""

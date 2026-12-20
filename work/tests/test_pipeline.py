@@ -9,7 +9,10 @@ Run inside the spark container (with spark-submit: plain python there cannot imp
     docker compose exec spark spark-submit /home/jovyan/work/tests/test_pipeline.py -v
 """
 
+import contextlib
 import datetime as dt
+import io
+import json
 import os
 import re
 import shutil
@@ -18,16 +21,18 @@ import tempfile
 import unittest
 import warnings
 from decimal import Decimal
+from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jobs"))
 
 import check_raw_schemas as gate  # noqa: E402
+import launch  # noqa: E402
 import pipeline  # noqa: E402
 import pyarrow as pa  # noqa: E402
 import pyarrow.parquet as pq  # noqa: E402
 from kk import config, schemas  # noqa: E402
-from kk.spark import current_snapshot, replace_table  # noqa: E402
+from kk.spark import current_snapshot, pin_published_run, published_versions, replace_table  # noqa: E402
 
 
 class MonthBoundaries(unittest.TestCase):
@@ -82,6 +87,23 @@ class DeadRuns(unittest.TestCase):
     def test_exit_zero_without_a_success_row_is_a_failure(self):
         record = {"run_id": "r2", "state": "finished", "exit_code": 0, "outcome": "succeeded"}
         self.assertEqual(pipeline.classify_record(record, {"started"})[0], "failed")
+
+
+class StaleRuns(unittest.TestCase):
+    def test_status_flags_only_the_run_whose_processes_are_gone(self):
+        me = launch.proc_info(os.getpid())
+        alive = {"run_id": "r-alive", "launcher_pid": me["pid"], "launcher_start": me["start"]}
+        dead = {"run_id": "r-dead", "launcher_pid": -1, "launcher_start": 0}
+        with tempfile.TemporaryDirectory() as logs:
+            for record in (alive, dead):
+                with open(os.path.join(logs, f"{record['run_id']}.json"), "w") as out:
+                    json.dump({"state": "running", "job": "pipeline.py", "job_leader_pid": -1, **record}, out)
+            with mock.patch.object(config, "LOG_DIR", Path(logs)), contextlib.redirect_stdout(io.StringIO()) as shown:
+                launch.status()
+        flagged = [line for line in shown.getvalue().splitlines() if "STALE" in line]
+        self.assertEqual(len(flagged), 1)
+        self.assertIn("r-dead", flagged[0])
+        self.assertNotIn("r-alive", flagged[0])
 
 
 class DatasetGuard(unittest.TestCase):
@@ -287,7 +309,9 @@ class PromotionResults(SparkCase):
         df = self.spark.createDataFrame([tuple(row.get(c) for c, _ in columns) for row in rows], ddl)
         replace_table(self.spark, f"t.db.{name}", df, columns, "r1")
 
-    def test_lift_is_the_promotion_window_minus_the_average_of_four_ordinary_days(self):
+    def measure(self, ordinary):
+        """Performance row of one flash sale on 2025-06-13, with one 100 GHS order on each ordinary day given."""
+
         def line(order_id, day, net, code=None):
             value = Decimal(net)
             return {
@@ -303,7 +327,6 @@ class PromotionResults(SparkCase):
                 "discount_ghs": Decimal("0.00"),
             }
 
-        ordinary = ("2025-05-30", "2025-06-06", "2025-06-20", "2025-06-27")  # the Fridays around the promotion
         promotion = {
             "promo_code": "P1",
             "scope": "category",
@@ -319,12 +342,54 @@ class PromotionResults(SparkCase):
         self.table("events", [view])
         with mock.patch.object(config, "CATALOG", "t"):
             pipeline.write_promotion_performance(self.spark, "db", "r2", "db")
-        got = self.spark.table("t.db.promotion_performance").collect()[0]
+        return self.spark.table("t.db.promotion_performance").collect()[0]
+
+    def test_lift_is_the_promotion_window_minus_the_average_of_four_ordinary_days(self):
+        ordinary = ("2025-05-30", "2025-06-06", "2025-06-20", "2025-06-27")  # the Fridays around the promotion
+        got = self.measure(ordinary)
         self.assertEqual((got.baseline_quality, got.baseline_days), ("full", 4))
         self.assertEqual([str(d) for d in got.baseline_dates], list(ordinary))
         money = (got.promo_net_ghs, got.base_net_ghs, got.lift_net_ghs, got.lift_net_pct)
         self.assertEqual(money, (300, 100, 200, 200))
         self.assertEqual((got.views, got.base_views, got.lift_views), (1, 0, 1))
+
+    def test_no_lift_is_reported_with_fewer_than_four_ordinary_days(self):
+        got = self.measure(("2025-05-30", "2025-06-06", "2025-06-20"))  # the orders end on 20 June
+        self.assertEqual((got.baseline_quality, got.baseline_days), ("insufficient", 3))
+        self.assertEqual((got.base_net_ghs, got.lift_net_ghs, got.lift_net_pct, got.lift_views), (None,) * 4)
+        self.assertEqual(got.promo_net_ghs, 300)
+
+
+class PinnedRun(SparkCase):
+    def test_later_month_runs_replace_only_their_tables(self):
+        runs = [
+            ("r0", "month", "month", '{"a": 1}'),
+            ("r1", "all", "full", '{"a": 10, "b": 20}'),
+            ("r2", "month", "month", '{"a": 11}'),
+        ]
+        self.assertEqual(published_versions(runs), ("r2", {"a": 11, "b": 20}))
+        self.assertEqual(published_versions(runs[:1]), (None, {}))
+
+    def test_a_session_keeps_reading_the_published_version_and_refuses_a_missing_one(self):
+        def rows(sql):
+            return [r.x for r in self.spark.sql(sql).collect()]
+
+        self.spark.sql("CREATE TABLE t.pin.items (x INT) USING iceberg")
+        self.spark.sql("INSERT INTO t.pin.items VALUES (1)")
+        published = current_snapshot(self.spark, "t.pin.items")
+        self.spark.sql(
+            "CREATE TABLE t.pin.pipeline_runs "
+            "(run_id STRING, stage STRING, mode STRING, snapshot_ids STRING, event STRING, event_at INT) USING iceberg"
+        )
+        add_run = "INSERT INTO t.pin.pipeline_runs VALUES ('{}', 'all', 'full', '{}', 'succeeded', {})"
+        self.spark.sql(add_run.format("r1", f'{{"items": {published}}}', 1))
+        self.spark.sql("INSERT INTO t.pin.items VALUES (2)")  # a later, unpublished write
+        with mock.patch.object(config, "CATALOG", "t"):
+            self.assertEqual(pin_published_run(self.spark, "pin"), "r1")
+            self.assertEqual(rows("SELECT x FROM pinned_items"), [1])
+            self.spark.sql(add_run.format("r2", '{"items": 1}', 2))
+            with self.assertRaisesRegex(RuntimeError, "snapshot expired"):
+                pin_published_run(self.spark, "pin")
 
 
 if __name__ == "__main__":

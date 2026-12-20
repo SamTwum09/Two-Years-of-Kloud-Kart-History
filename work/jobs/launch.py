@@ -382,6 +382,9 @@ def status():
                 }
             )
     print(f"  run records marked running: {json.dumps(running)}")
+    stale = [r["run_id"] for r in running if not (r["job_alive"] or r["launcher_alive"])]
+    if stale:
+        print(f"  STALE: marked running but no process is alive (the run died without an end record): {stale}")
     return 0
 
 
